@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 
-# Behaviour names used in the project are normally B + hexadecimal address,
-# for example B401050.  The pattern also accepts B0x401050 because this form
-# appears in some requirement examples.
-BEHAVIOUR_PATTERN = re.compile(r"\bB(?:0x)?[0-9a-fA-F]+\b")
-EQUATION_PATTERN = re.compile(r"^(?P<prefix>\s*)(?P<lhs>B(?:0x)?[0-9a-fA-F]+)\s*=")
+# LOOP/REP translation introduces controller and body behaviour names.
+_CONTROL_KIND = r"(?:LOOP|LOOPE|LOOPZ|LOOPNE|LOOPNZ|REP|REPE|REPZ|REPNE|REPNZ)"
+_ADDRESS_BEHAVIOUR = rf"B(?:0x)?[0-9a-fA-F]+(?:_{_CONTROL_KIND})?"
+_CONTROL_BODY_BEHAVIOUR = rf"BODY_{_CONTROL_KIND}_B(?:0x)?[0-9a-fA-F]+"
+_BEHAVIOUR_NAME = rf"(?:{_ADDRESS_BEHAVIOUR}|{_CONTROL_BODY_BEHAVIOUR})"
+BEHAVIOUR_PATTERN = re.compile(rf"(?<![A-Za-z0-9_]){_BEHAVIOUR_NAME}(?![A-Za-z0-9_])")
+EQUATION_PATTERN = re.compile(rf"^(?P<prefix>\s*)(?P<lhs>{_BEHAVIOUR_NAME})\s*=")
 
 CONTROL_FLOW_MARKERS = (
     "rip(",

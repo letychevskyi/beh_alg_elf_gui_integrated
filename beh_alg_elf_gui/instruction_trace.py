@@ -19,9 +19,12 @@ class TraceEntry:
 
 
 def _instruction_text(inst: Any) -> str:
+    prefixes = getattr(inst, "prefixes", ())
+    prefix = " ".join(str(item).strip() for item in prefixes if str(item).strip())
     mnemonic = str(getattr(inst, "mnemonic", "")).strip()
     operands = str(getattr(inst, "operands", "")).strip()
-    return f"{mnemonic} {operands}".strip()
+    instruction = " ".join(part for part in (prefix, mnemonic) if part)
+    return f"{instruction} {operands}".strip()
 
 
 def _split_operands(operands: str) -> list[str]:
@@ -133,29 +136,36 @@ def build_trace_entries(instructions: Sequence[Any]) -> list[TraceEntry]:
     return entries
 
 
-def write_instruction_trace(instructions: Sequence[Any], output_base_path: str | Path) -> tuple[str, str]:
+def write_instruction_trace(
+    instructions: Sequence[Any],
+    output_base_path: str | Path,
+    write_tsv: bool = True,
+    write_json: bool = True,
+) -> tuple[str | None, str | None]:
     base = Path(output_base_path)
     tsv_path = base.with_suffix(".trace.tsv")
     json_path = base.with_suffix(".trace.json")
     entries = build_trace_entries(instructions)
 
-    with open(tsv_path, "w", encoding="utf-8", newline="") as fh:
-        fh.write("address\tinstruction\taction_id\tsemantic_action\taction_chain\n")
-        for entry in entries:
-            fh.write(
-                f"{entry.address}\t{entry.instruction}\t{entry.action_id}\t{entry.semantic_action}\t{entry.action_chain}\n"
-            )
+    if write_tsv:
+        with open(tsv_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write("address\tinstruction\taction_id\tsemantic_action\taction_chain\n")
+            for entry in entries:
+                fh.write(
+                    f"{entry.address}\t{entry.instruction}\t{entry.action_id}\t{entry.semantic_action}\t{entry.action_chain}\n"
+                )
 
-    dictionary = {
-        f"{entry.address} {entry.instruction}".strip(): {
-            "action_id": entry.action_id,
-            "semantic_action": entry.semantic_action,
-            "action_chain": entry.action_chain,
+    if write_json:
+        dictionary = {
+            f"{entry.address} {entry.instruction}".strip(): {
+                "action_id": entry.action_id,
+                "semantic_action": entry.semantic_action,
+                "action_chain": entry.action_chain,
+            }
+            for entry in entries
         }
-        for entry in entries
-    }
-    with open(json_path, "w", encoding="utf-8") as fh:
-        json.dump(dictionary, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
+        with open(json_path, "w", encoding="utf-8") as fh:
+            json.dump(dictionary, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
 
-    return str(tsv_path), str(json_path)
+    return (str(tsv_path) if write_tsv else None, str(json_path) if write_json else None)

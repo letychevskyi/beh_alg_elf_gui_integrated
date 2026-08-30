@@ -1,0 +1,482 @@
+[DESCRIPTIONS]
+УКР: База знань семантики розглянутих x86-інструкцій. Вона містить рівняння поведінок і листові дії для MOV та ADD, компактну абстрактну модель SYSCALL/INT і службові поведінки ADDR, ReadMem, WriteReg, WriteMem, ADD і MULT. Kernel-модель покриває всі номери syscall та програмні вектори 0..255 через параметризовані предикати середовища, не включаючи машинний код конкретного ядра. Універсальна дія rip(x) встановлює RIP і використовується для повернення до наступної користувацької інструкції.
+
+ENG: Knowledge base for the considered x86 semantics. It contains MOV and ADD behaviours, a compact abstract SYSCALL/INT kernel model, and the ADDR, ReadMem, WriteReg, WriteMem, ADD, and MULT service behaviours. The kernel model covers every syscall number and software vector 0..255 through parameterized environment predicates without embedding a concrete kernel image. The rip(x) action returns control to the next user instruction.
+
+[BEHAVIOURS]
+// all_x86_behaviors_considered.txt
+// Рівняння поведінок для всіх x86-інструкцій і службових обчислень,
+// семантику яких ми розглядали.
+// Тут немає листових дій із перед-/післяумовами.
+// Дії мають бути у файлі all_x86_actions_considered.txt.
+
+// ============================================================
+// MOV
+// type = 0: константа -> регістр
+// type = 1: регістр -> регістр
+// type = 2: регістр -> пам'ять
+// type = 3: пам'ять -> регістр
+// type = 4: константа -> пам'ять
+// ============================================================
+
+MOV(x,y,bytes,type) =
+    atype0(type).movRegConst(x,y,bytes)
+  + atype1(type).movRegReg(x,y,bytes)
+  + atype2(type).movRegMem(x,y,bytes)
+  + atype3(type).movMemReg(x,y,bytes)
+  + atype4(type).movMemConst(x,y,bytes),
+
+movRegConst(x,y,bytes) =
+    movRegConst1(x,y,bytes)
+  + movRegConst2(x,y,bytes)
+  + movRegConst4(x,y,bytes)
+  + movRegConst8(x,y,bytes),
+
+movRegReg(x,y,bytes) =
+    movRegReg1(x,y,bytes)
+  + movRegReg2(x,y,bytes)
+  + movRegReg4(x,y,bytes)
+  + movRegReg8(x,y,bytes),
+
+movRegMem(x,y,bytes) =
+    movRegMem1(x,y,bytes)
+  + movRegMem2(x,y,bytes)
+  + movRegMem4(x,y,bytes)
+  + movRegMem8(x,y,bytes),
+
+movMemReg(x,y,bytes) =
+    movMemReg1(x,y,bytes)
+  + movMemReg2(x,y,bytes)
+  + movMemReg4(x,y,bytes)
+  + movMemReg8(x,y,bytes),
+
+movMemConst(x,y,bytes) =
+    movMemConst1(x,y,bytes)
+  + movMemConst2(x,y,bytes)
+  + movMemConst4(x,y,bytes)
+  + movMemConst8(x,y,bytes),
+
+// ============================================================
+// x86 ADD
+// type = 0: константа додається до регістра, результат у регістр
+// type = 1: регістр додається до регістра, результат у регістр
+// type = 2: регістр додається до пам'яті, результат у пам'ять
+// type = 3: пам'ять додається до регістра, результат у регістр
+// type = 4: константа додається до пам'яті, результат у пам'ять
+// Для type=2,3,4 ефективна адреса пам'яті має бути попередньо
+// обчислена дією ADDR(...), і адреса береться з R(0).
+// ============================================================
+
+ADD(x,y,bytes,type) =
+    atype0(type).addRegConst(x,y,bytes)
+  + atype1(type).addRegReg(x,y,bytes)
+  + atype2(type).addMemReg(x,y,bytes)
+  + atype3(type).addRegMem(x,y,bytes)
+  + atype4(type).addMemConst(x,y,bytes),
+
+addRegConst(x,y,bytes) =
+    ADD(x,bytes,y,0,100);WriteReg(x,bytes),
+
+addRegReg(x,y,bytes) =
+    ADD(x,bytes,y,bytes,100);WriteReg(x,bytes),
+
+addMemReg(x,y,bytes) =
+    ReadMem(y,bytes);ADD(100,-1,x,bytes,100);WriteMem(y,bytes),
+
+addRegMem(x,y,bytes) =
+    ReadMem(y,bytes);ADD(100,-1,x,bytes,100);WriteReg(x,bytes),
+
+addMemConst(x,y,bytes) =
+    ReadMem(x,bytes);ADD(100,-1,y,0,100);WriteMem(x,bytes),
+
+// ============================================================
+// ADDR
+// Обчислення ефективної адреси у R(0).
+// ADDR_CONST: x є константною адресою.
+// ADDR_REG*: x є індексом першого байта регістра, t є його ємністю.
+// ADDR_TMP: x є службовим цілим регістром, наприклад R(100).
+// ============================================================
+
+ADDR(x,t) =
+    ADDR_CONST(x,t)
+  + ADDR_REG1(x,t)
+  + ADDR_REG2(x,t)
+  + ADDR_REG4(x,t)
+  + ADDR_REG8(x,t)
+  + ADDR_TMP(x,t),
+
+// ============================================================
+// ReadMem
+// Читання значення з пам'яті за адресою R(x) у службовий R(100).
+// ============================================================
+
+ReadMem(x,bytes) =
+    ReadMem1(x,bytes)
+  + ReadMem2(x,bytes)
+  + ReadMem4(x,bytes)
+  + ReadMem8(x,bytes),
+
+// ============================================================
+// WriteReg
+// Побайтовий запис службового результату R(100) у регістр,
+// який починається з R(x).
+// ============================================================
+
+WriteReg(x,bytes) =
+    WriteReg1(x,bytes)
+  + WriteReg2(x,bytes)
+  + WriteReg4(x,bytes)
+  + WriteReg8(x,bytes),
+
+// ============================================================
+// WriteMem
+// Побайтовий запис службового результату R(100) у пам'ять
+// за адресою R(x).
+// ============================================================
+
+WriteMem(x,bytes) =
+    WriteMem1(x,bytes)
+  + WriteMem2(x,bytes)
+  + WriteMem4(x,bytes)
+  + WriteMem8(x,bytes),
+
+// ============================================================
+// Службове ADD
+// Використовується для обчислення арифметичного результату у R(z).
+// Це не x86-інструкція add, а службове обчислення.
+// xb < 0 означає, що x є службовим цілим регістром.
+// ============================================================
+
+ADD(x,xb,y,yt,z) =
+    ADD_REG_REG1(x,xb,y,yt,z)
+  + ADD_REG_REG2(x,xb,y,yt,z)
+  + ADD_REG_REG4(x,xb,y,yt,z)
+  + ADD_REG_REG8(x,xb,y,yt,z)
+  + ADD_REG_CONST1(x,xb,y,yt,z)
+  + ADD_REG_CONST2(x,xb,y,yt,z)
+  + ADD_REG_CONST4(x,xb,y,yt,z)
+  + ADD_REG_CONST8(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG1(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG2(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG4(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG8(x,xb,y,yt,z)
+  + ADD_UNKNOWN_CONST(x,xb,y,yt,z),
+
+// ============================================================
+// Службове MULT
+// Використовується для обчислення складної ефективної адреси,
+// наприклад index * scale.
+// Це не x86-інструкція mul.
+// xb < 0 означає, що x є службовим цілим регістром.
+// ============================================================
+
+MULT(x,xb,y,yt,z) =
+    MULT_REG_REG1(x,xb,y,yt,z)
+  + MULT_REG_REG2(x,xb,y,yt,z)
+  + MULT_REG_REG4(x,xb,y,yt,z)
+  + MULT_REG_REG8(x,xb,y,yt,z)
+  + MULT_REG_CONST1(x,xb,y,yt,z)
+  + MULT_REG_CONST2(x,xb,y,yt,z)
+  + MULT_REG_CONST4(x,xb,y,yt,z)
+  + MULT_REG_CONST8(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG1(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG2(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG4(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG8(x,xb,y,yt,z)
+  + MULT_UNKNOWN_CONST(x,xb,y,yt,z),
+
+// ============================================================
+// Компактна модель переходу в адресний простір ядра.
+// x,bytes визначають регістр номера syscall; для x86-64 це RAX = R(1)..R(8).
+// Конкретний ефект системного виклику навмисно абстрагований.
+// ============================================================
+
+SYSCALL(x,bytes,returnRip) =
+    syscallNumberSupported(x,bytes).saveSyscallContext(returnRip).KERNEL_SYSCALL(x,bytes);(SYSRET())
+  + syscallNumberUnsupported(x,bytes).saveSyscallContext(returnRip).KERNEL_ENOSYS(x,bytes);(SYSRET()),
+
+KERNEL_SYSCALL(x,bytes) =
+    executeKernelSyscall(x,bytes),
+
+KERNEL_ENOSYS(x,bytes) =
+    executeKernelEnosys(x,bytes),
+
+SYSRET() =
+    restoreSyscallContext(),
+
+// INT охоплює всі програмні вектори 0..255. Наявність конкретного
+// обробника задається абстрактним предикатом interruptVectorInstalled.
+
+INT(vector,returnRip) =
+    interruptVectorSupported(vector).saveInterruptContext(vector,returnRip).KERNEL_INTERRUPT(vector);(IRET())
+  + interruptVectorUnsupported(vector).saveInterruptContext(vector,returnRip).KERNEL_UNKNOWN_INTERRUPT(vector);(IRET()),
+
+KERNEL_INTERRUPT(vector) =
+    executeKernelInterrupt(vector),
+
+KERNEL_UNKNOWN_INTERRUPT(vector) =
+    executeUnknownInterrupt(vector),
+
+IRET() =
+    restoreInterruptContext(),
+
+[ACTIONS]
+// Universal control-flow action
+rip(x) : 1 -> RIP = x,
+
+// Compact kernel-space dispatch predicates and abstract effects.
+// syscallSupported(number) and interruptVectorInstalled(vector) are
+// environment predicates supplied by the selected kernel model.
+syscallNumberSupported(x,bytes) : bytes == 8 && syscallSupported(R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + (R(x+4) << 32) + (R(x+5) << 40) + (R(x+6) << 48) + (R(x+7) << 56)) -> 1,
+syscallNumberUnsupported(x,bytes) : bytes != 8 || !syscallSupported(R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + (R(x+4) << 32) + (R(x+5) << 40) + (R(x+6) << 48) + (R(x+7) << 56)) -> 1,
+executeKernelSyscall(x,bytes) : bytes == 8 -> 1,
+executeKernelEnosys(x,bytes) : 1 -> 1,
+saveSyscallContext(returnRip) : 1 -> SYSCALL_RETURN_RIP = returnRip; SYSCALL_SAVED_RFLAGS = RFLAGS; SYSCALL_SAVED_RSP = RSP,
+restoreSyscallContext() : 1 -> RIP = SYSCALL_RETURN_RIP; RFLAGS = SYSCALL_SAVED_RFLAGS; RSP = SYSCALL_SAVED_RSP,
+
+interruptVectorSupported(vector) : vector >= 0 && vector <= 255 && interruptVectorInstalled(vector) -> 1,
+interruptVectorUnsupported(vector) : vector < 0 || vector > 255 || !interruptVectorInstalled(vector) -> 1,
+executeKernelInterrupt(vector) : 1 -> 1,
+executeUnknownInterrupt(vector) : 1 -> 1,
+saveInterruptContext(vector,returnRip) : 1 -> INTERRUPT_VECTOR = vector; INTERRUPT_RETURN_RIP = returnRip; INTERRUPT_SAVED_CS = CS; INTERRUPT_SAVED_RFLAGS = RFLAGS; INTERRUPT_SAVED_RSP = RSP; INTERRUPT_SAVED_SS = SS,
+restoreInterruptContext() : 1 -> RIP = INTERRUPT_RETURN_RIP; CS = INTERRUPT_SAVED_CS; RFLAGS = INTERRUPT_SAVED_RFLAGS; RSP = INTERRUPT_SAVED_RSP; SS = INTERRUPT_SAVED_SS,
+
+overflowSet() : OF == 1 -> 1,
+
+// all_x86_actions_considered.txt
+// Дії для інструкцій x86 та службових обчислень, які були розглянуті.
+// Тут містяться тільки дії у форматі:
+// action(params) : precondition -> assignments,
+// Рівняння поведінок тут не включені.
+
+// ============================================================
+// Універсальні дії вибору типу операндів
+// ============================================================
+
+atype0(type) : type == 0 -> 1,
+atype1(type) : type == 1 -> 1,
+atype2(type) : type == 2 -> 1,
+atype3(type) : type == 3 -> 1,
+atype4(type) : type == 4 -> 1,
+
+// ============================================================
+// MOV: константа -> регістр
+// ============================================================
+
+movRegConst1(x,y,bytes) : bytes == 1 -> R(x) = y & 0xff,
+
+movRegConst2(x,y,bytes) : bytes == 2 -> R(x) = y & 0x00ff; R(x+1) = (y & 0xff00) >> 8,
+
+movRegConst4(x,y,bytes) : bytes == 4 -> R(x) = y & 0x000000ff; R(x+1) = (y & 0x0000ff00) >> 8; R(x+2) = (y & 0x00ff0000) >> 16; R(x+3) = (y & 0xff000000) >> 24; R(x+4) = 0; R(x+5) = 0; R(x+6) = 0; R(x+7) = 0,
+
+movRegConst8(x,y,bytes) : bytes == 8 -> R(x) = y & 0x00000000000000ff; R(x+1) = (y & 0x000000000000ff00) >> 8; R(x+2) = (y & 0x0000000000ff0000) >> 16; R(x+3) = (y & 0x00000000ff000000) >> 24; R(x+4) = (y & 0x000000ff00000000) >> 32; R(x+5) = (y & 0x0000ff0000000000) >> 40; R(x+6) = (y & 0x00ff000000000000) >> 48; R(x+7) = (y & 0xff00000000000000) >> 56,
+
+// ============================================================
+// MOV: регістр -> регістр
+// ============================================================
+
+movRegReg1(x,y,bytes) : bytes == 1 -> R(x) = R(y),
+
+movRegReg2(x,y,bytes) : bytes == 2 -> R(x) = R(y); R(x+1) = R(y+1),
+
+movRegReg4(x,y,bytes) : bytes == 4 -> R(x) = R(y); R(x+1) = R(y+1); R(x+2) = R(y+2); R(x+3) = R(y+3); R(x+4) = 0; R(x+5) = 0; R(x+6) = 0; R(x+7) = 0,
+
+movRegReg8(x,y,bytes) : bytes == 8 -> R(x) = R(y); R(x+1) = R(y+1); R(x+2) = R(y+2); R(x+3) = R(y+3); R(x+4) = R(y+4); R(x+5) = R(y+5); R(x+6) = R(y+6); R(x+7) = R(y+7),
+
+// ============================================================
+// MOV: регістр -> пам'ять
+// ============================================================
+
+movRegMem1(x,y,bytes) : bytes == 1 -> M(R(y)) = R(x),
+
+movRegMem2(x,y,bytes) : bytes == 2 -> M(R(y)) = R(x); M(R(y)+1) = R(x+1),
+
+movRegMem4(x,y,bytes) : bytes == 4 -> M(R(y)) = R(x); M(R(y)+1) = R(x+1); M(R(y)+2) = R(x+2); M(R(y)+3) = R(x+3),
+
+movRegMem8(x,y,bytes) : bytes == 8 -> M(R(y)) = R(x); M(R(y)+1) = R(x+1); M(R(y)+2) = R(x+2); M(R(y)+3) = R(x+3); M(R(y)+4) = R(x+4); M(R(y)+5) = R(x+5); M(R(y)+6) = R(x+6); M(R(y)+7) = R(x+7),
+
+// ============================================================
+// MOV: пам'ять -> регістр
+// ============================================================
+
+movMemReg1(x,y,bytes) : bytes == 1 -> R(x) = M(R(y)),
+
+movMemReg2(x,y,bytes) : bytes == 2 -> R(x) = M(R(y)); R(x+1) = M(R(y)+1),
+
+movMemReg4(x,y,bytes) : bytes == 4 -> R(x) = M(R(y)); R(x+1) = M(R(y)+1); R(x+2) = M(R(y)+2); R(x+3) = M(R(y)+3); R(x+4) = 0; R(x+5) = 0; R(x+6) = 0; R(x+7) = 0,
+
+movMemReg8(x,y,bytes) : bytes == 8 -> R(x) = M(R(y)); R(x+1) = M(R(y)+1); R(x+2) = M(R(y)+2); R(x+3) = M(R(y)+3); R(x+4) = M(R(y)+4); R(x+5) = M(R(y)+5); R(x+6) = M(R(y)+6); R(x+7) = M(R(y)+7),
+
+// ============================================================
+// MOV: константа -> пам'ять
+// ============================================================
+
+movMemConst1(x,y,bytes) : bytes == 1 -> M(R(x)) = y & 0xff,
+
+movMemConst2(x,y,bytes) : bytes == 2 -> M(R(x)) = y & 0x00ff; M(R(x)+1) = (y & 0xff00) >> 8,
+
+movMemConst4(x,y,bytes) : bytes == 4 -> M(R(x)) = y & 0x000000ff; M(R(x)+1) = (y & 0x0000ff00) >> 8; M(R(x)+2) = (y & 0x00ff0000) >> 16; M(R(x)+3) = (y & 0xff000000) >> 24,
+
+movMemConst8(x,y,bytes) : bytes == 8 -> M(R(x)) = y & 0x00000000000000ff; M(R(x)+1) = (y & 0x000000000000ff00) >> 8; M(R(x)+2) = (y & 0x0000000000ff0000) >> 16; M(R(x)+3) = (y & 0x00000000ff000000) >> 24; M(R(x)+4) = (y & 0x000000ff00000000) >> 32; M(R(x)+5) = (y & 0x0000ff0000000000) >> 40; M(R(x)+6) = (y & 0x00ff000000000000) >> 48; M(R(x)+7) = (y & 0xff00000000000000) >> 56,
+
+// ============================================================
+// ADDR: обчислення ефективної адреси в R(0)
+// ============================================================
+
+ADDR_CONST(x,t) : t == 0 -> R(0) = x,
+
+ADDR_REG1(x,t) : t == 1 -> R(0) = R(x),
+
+ADDR_REG2(x,t) : t == 2 -> R(0) = R(x) + (R(x+1) << 8),
+
+ADDR_REG4(x,t) : t == 4 -> R(0) = R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24),
+
+ADDR_REG8(x,t) : t == 8 -> R(0) = R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + (R(x+4) << 32) + (R(x+5) << 40) + (R(x+6) << 48) + (R(x+7) << 56),
+
+ADDR_TMP(x,t) : t < 0 -> R(0) = R(x),
+
+// ============================================================
+// ReadMem: читання пам'яті за адресою R(x) у R(100)
+// ============================================================
+
+ReadMem1(x,bytes) : bytes == 1 -> R(100) = M(R(x)),
+
+ReadMem2(x,bytes) : bytes == 2 -> R(100) = M(R(x)) + (M(R(x)+1) << 8),
+
+ReadMem4(x,bytes) : bytes == 4 -> R(100) = M(R(x)) + (M(R(x)+1) << 8) + (M(R(x)+2) << 16) + (M(R(x)+3) << 24),
+
+ReadMem8(x,bytes) : bytes == 8 -> R(100) = M(R(x)) + (M(R(x)+1) << 8) + (M(R(x)+2) << 16) + (M(R(x)+3) << 24) + (M(R(x)+4) << 32) + (M(R(x)+5) << 40) + (M(R(x)+6) << 48) + (M(R(x)+7) << 56),
+
+// ============================================================
+// WriteReg: запис R(100) у байти регістра
+// ============================================================
+
+WriteReg1(x,bytes) : bytes == 1 -> R(x) = R(100) & 0xff,
+
+WriteReg2(x,bytes) : bytes == 2 -> R(x) = R(100) & 0x00ff; R(x+1) = (R(100) & 0xff00) >> 8,
+
+WriteReg4(x,bytes) : bytes == 4 -> R(x) = R(100) & 0x000000ff; R(x+1) = (R(100) & 0x0000ff00) >> 8; R(x+2) = (R(100) & 0x00ff0000) >> 16; R(x+3) = (R(100) & 0xff000000) >> 24; R(x+4) = 0; R(x+5) = 0; R(x+6) = 0; R(x+7) = 0,
+
+WriteReg8(x,bytes) : bytes == 8 -> R(x) = R(100) & 0x00000000000000ff; R(x+1) = (R(100) & 0x000000000000ff00) >> 8; R(x+2) = (R(100) & 0x0000000000ff0000) >> 16; R(x+3) = (R(100) & 0x00000000ff000000) >> 24; R(x+4) = (R(100) & 0x000000ff00000000) >> 32; R(x+5) = (R(100) & 0x0000ff0000000000) >> 40; R(x+6) = (R(100) & 0x00ff000000000000) >> 48; R(x+7) = (R(100) & 0xff00000000000000) >> 56,
+
+// ============================================================
+// WriteMem: запис R(100) у пам'ять за адресою R(x)
+// ============================================================
+
+WriteMem1(x,bytes) : bytes == 1 -> M(R(x)) = R(100) & 0xff,
+
+WriteMem2(x,bytes) : bytes == 2 -> M(R(x)) = R(100) & 0x00ff; M(R(x)+1) = (R(100) & 0xff00) >> 8,
+
+WriteMem4(x,bytes) : bytes == 4 -> M(R(x)) = R(100) & 0x000000ff; M(R(x)+1) = (R(100) & 0x0000ff00) >> 8; M(R(x)+2) = (R(100) & 0x00ff0000) >> 16; M(R(x)+3) = (R(100) & 0xff000000) >> 24,
+
+WriteMem8(x,bytes) : bytes == 8 -> M(R(x)) = R(100) & 0x00000000000000ff; M(R(x)+1) = (R(100) & 0x000000000000ff00) >> 8; M(R(x)+2) = (R(100) & 0x0000000000ff0000) >> 16; M(R(x)+3) = (R(100) & 0x00000000ff000000) >> 24; M(R(x)+4) = (R(100) & 0x000000ff00000000) >> 32; M(R(x)+5) = (R(100) & 0x0000ff0000000000) >> 40; M(R(x)+6) = (R(100) & 0x00ff000000000000) >> 48; M(R(x)+7) = (R(100) & 0xff00000000000000) >> 56,
+
+// ============================================================
+// ADD: службове додавання у R(z)
+// ============================================================
+
+ADD_REG_REG1(x,xb,y,yt,z) : xb == 1 && yt == 1 -> R(z) = R(x) + R(y),
+
+ADD_REG_REG2(x,xb,y,yt,z) : xb == 2 && yt == 2 -> R(z) = R(x) + (R(x+1) << 8) + R(y) + (R(y+1) << 8),
+
+ADD_REG_REG4(x,xb,y,yt,z) : xb == 4 && yt == 4 -> R(z) = R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24),
+
+ADD_REG_REG8(x,xb,y,yt,z) : xb == 8 && yt == 8 -> R(z) = R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + (R(x+4) << 32) + (R(x+5) << 40) + (R(x+6) << 48) + (R(x+7) << 56) + R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24) + (R(y+4) << 32) + (R(y+5) << 40) + (R(y+6) << 48) + (R(y+7) << 56),
+
+ADD_REG_CONST1(x,xb,y,yt,z) : xb == 1 && yt == 0 -> R(z) = R(x) + y,
+
+ADD_REG_CONST2(x,xb,y,yt,z) : xb == 2 && yt == 0 -> R(z) = R(x) + (R(x+1) << 8) + y,
+
+ADD_REG_CONST4(x,xb,y,yt,z) : xb == 4 && yt == 0 -> R(z) = R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + y,
+
+ADD_REG_CONST8(x,xb,y,yt,z) : xb == 8 && yt == 0 -> R(z) = R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + (R(x+4) << 32) + (R(x+5) << 40) + (R(x+6) << 48) + (R(x+7) << 56) + y,
+
+ADD_UNKNOWN_REG1(x,xb,y,yt,z) : xb < 0 && yt == 1 -> R(z) = R(x) + R(y),
+
+ADD_UNKNOWN_REG2(x,xb,y,yt,z) : xb < 0 && yt == 2 -> R(z) = R(x) + R(y) + (R(y+1) << 8),
+
+ADD_UNKNOWN_REG4(x,xb,y,yt,z) : xb < 0 && yt == 4 -> R(z) = R(x) + R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24),
+
+ADD_UNKNOWN_REG8(x,xb,y,yt,z) : xb < 0 && yt == 8 -> R(z) = R(x) + R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24) + (R(y+4) << 32) + (R(y+5) << 40) + (R(y+6) << 48) + (R(y+7) << 56),
+
+ADD_UNKNOWN_CONST(x,xb,y,yt,z) : xb < 0 && yt == 0 -> R(z) = R(x) + y,
+
+// ============================================================
+// MULT: службове множення у R(z)
+// ============================================================
+
+MULT_REG_REG1(x,xb,y,yt,z) : xb == 1 && yt == 1 -> R(z) = R(x) * R(y),
+
+MULT_REG_REG2(x,xb,y,yt,z) : xb == 2 && yt == 2 -> R(z) = (R(x) + (R(x+1) << 8)) * (R(y) + (R(y+1) << 8)),
+
+MULT_REG_REG4(x,xb,y,yt,z) : xb == 4 && yt == 4 -> R(z) = (R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24)) * (R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24)),
+
+MULT_REG_REG8(x,xb,y,yt,z) : xb == 8 && yt == 8 -> R(z) = (R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + (R(x+4) << 32) + (R(x+5) << 40) + (R(x+6) << 48) + (R(x+7) << 56)) * (R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24) + (R(y+4) << 32) + (R(y+5) << 40) + (R(y+6) << 48) + (R(y+7) << 56)),
+
+MULT_REG_CONST1(x,xb,y,yt,z) : xb == 1 && yt == 0 -> R(z) = R(x) * y,
+
+MULT_REG_CONST2(x,xb,y,yt,z) : xb == 2 && yt == 0 -> R(z) = (R(x) + (R(x+1) << 8)) * y,
+
+MULT_REG_CONST4(x,xb,y,yt,z) : xb == 4 && yt == 0 -> R(z) = (R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24)) * y,
+
+MULT_REG_CONST8(x,xb,y,yt,z) : xb == 8 && yt == 0 -> R(z) = (R(x) + (R(x+1) << 8) + (R(x+2) << 16) + (R(x+3) << 24) + (R(x+4) << 32) + (R(x+5) << 40) + (R(x+6) << 48) + (R(x+7) << 56)) * y,
+
+MULT_UNKNOWN_REG1(x,xb,y,yt,z) : xb < 0 && yt == 1 -> R(z) = R(x) * R(y),
+
+MULT_UNKNOWN_REG2(x,xb,y,yt,z) : xb < 0 && yt == 2 -> R(z) = R(x) * (R(y) + (R(y+1) << 8)),
+
+MULT_UNKNOWN_REG4(x,xb,y,yt,z) : xb < 0 && yt == 4 -> R(z) = R(x) * (R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24)),
+
+MULT_UNKNOWN_REG8(x,xb,y,yt,z) : xb < 0 && yt == 8 -> R(z) = R(x) * (R(y) + (R(y+1) << 8) + (R(y+2) << 16) + (R(y+3) << 24) + (R(y+4) << 32) + (R(y+5) << 40) + (R(y+6) << 48) + (R(y+7) << 56)),
+
+MULT_UNKNOWN_CONST(x,xb,y,yt,z) : xb < 0 && yt == 0 -> R(z) = R(x) * y,
+
+[ENVIRONMENT]
+
+RIP == 0x00 &&
+RFLAGS == 0x00 &&
+RSP == 0x00 &&
+CS == 0x00 &&
+SS == 0x00 &&
+OF == 0x00 &&
+SYSCALL_RETURN_RIP == 0x00 &&
+SYSCALL_SAVED_RFLAGS == 0x00 &&
+SYSCALL_SAVED_RSP == 0x00 &&
+INTERRUPT_VECTOR == 0x00 &&
+INTERRUPT_RETURN_RIP == 0x00 &&
+INTERRUPT_SAVED_CS == 0x00 &&
+INTERRUPT_SAVED_RFLAGS == 0x00 &&
+INTERRUPT_SAVED_RSP == 0x00 &&
+INTERRUPT_SAVED_SS == 0x00 &&
+R(1) == 0x00 &&
+R(2) == 0x00 &&
+R(3) == 0x00 &&
+R(4) == 0x00 &&
+R(5) == 0x00 &&
+R(6) == 0x00 &&
+R(7) == 0x00 &&
+R(8) == 0x00 &&
+R(9) == 0x00 &&
+R(10) == 0x00 &&
+R(11) == 0x00 &&
+R(12) == 0x00 &&
+R(13) == 0x00 &&
+R(14) == 0x00 &&
+R(15) == 0x00 &&
+R(16) == 0x00 &&
+R(17) == 0x00 &&
+R(18) == 0x00 &&
+R(19) == 0x00 &&
+R(20) == 0x00 &&
+R(21) == 0x00 &&
+R(22) == 0x00 &&
+R(23) == 0x00 &&
+R(24) == 0x00 &&
+R(25) == 0x00 &&
+R(26) == 0x00 &&
+R(27) == 0x00 &&
+R(28) == 0x00 &&
+R(29) == 0x00 &&
+R(30) == 0x00 &&
+R(31) == 0x00 &&
+R(32) == 0x00

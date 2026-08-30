@@ -1,0 +1,61 @@
+{
+  "last_elf_directory": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2",
+  "sessions": {
+    "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd_elf": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd_elf",
+      "updated_at": "2026-07-14T18:21:44",
+      "actions": [
+        "open",
+        "scan",
+        "disassemble",
+        "translate"
+      ],
+      "disasm_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd_elf.combined.asm",
+      "beh_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd_elf.combined.concretized.beh"
+    },
+    "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_1/add_mov_snippet.elf": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_1/add_mov_snippet.elf",
+      "updated_at": "2026-07-14T21:18:51",
+      "actions": [
+        "open",
+        "scan",
+        "disassemble",
+        "translate"
+      ],
+      "disasm_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_1/add_mov_snippet.combined.asm",
+      "beh_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_1/add_mov_snippet.beh"
+    },
+    "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd/string_ddd_elf": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd/string_ddd_elf",
+      "updated_at": "2026-07-14T21:34:47",
+      "actions": [
+        "open",
+        "scan",
+        "disassemble",
+        "translate"
+      ],
+      "disasm_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd/string_ddd_elf.combined.asm",
+      "beh_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd/string_ddd_elf.beh"
+    },
+    "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2/vuln_asan.elf": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2/vuln_asan.elf",
+      "updated_at": "2026-08-30T17:26:25",
+      "actions": [
+        "open",
+        "scan",
+        "disassemble",
+        "translate"
+      ],
+      "disasm_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2/vuln_asan.asm",
+      "beh_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2/vuln_asan.beh"
+    },
+    "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2/vuln_asan.act": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2/vuln_asan.act",
+      "updated_at": "2026-07-15T11:12:55",
+      "actions": [
+        "open"
+      ]
+    }
+  },
+  "knowledge_base_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/KnowledgeBase/x86_mov_add.knb"
+}

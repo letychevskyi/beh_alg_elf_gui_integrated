@@ -4,6 +4,8 @@ import threading
 import time
 import os
 import re
+import json
+from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -13,9 +15,13 @@ from .disassembler import DisassemblyOptions, disassemble_combined, objdump_avai
 from .elf_utils import ElfScanResult, human_size, scan_elf, hex_addr
 from .translator import TranslateAlgebraBehaviour, analyse_behaviour_algebra_file, BehaviourAlgebraStats
 from .x86_kb_translator import default_knowledge_base_path
-from .system_verilog_translator import TranslateSystemVerilogBehaviour
-from .vhdl_translator import TranslateVhdlBehaviour
-from .arm_translator import TranslateArmAssemblyBehaviour
+from .knowledge_base import (
+    build_actions_project_text,
+    build_behaviour_project_text,
+    build_environment_project_text,
+    parse_knowledge_base,
+    update_guard_actions_project_text,
+)
 from .optimizer import (
     remove_unreachable_code_from_file,
     remove_unreachable_code_from_text,
@@ -27,8 +33,12 @@ from .concretizer import (
     build_concretizer_elf_info,
     concretize_undetermined_control_flow_from_file,
     concretize_undetermined_control_flow_from_text,
+    replace_inline_guard_actions_in_text,
 )
 from .stack_map import StackMapResult, build_stack_map
+
+
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "beh_alg_elf_gui_config.json"
 
 
 TRANSLATIONS = {
@@ -41,29 +51,30 @@ TRANSLATIONS = {
         "menu_edit": "Редагування",
         "menu_scan": "Сканування",
         "menu_actions": "Дії",
-        "menu_system_verilog": "System Verilog",
-        "menu_vhdl": "VHDL",
-        "menu_arm": "ARM Assembly",
+        "menu_knowledge_base": "База знань",
+        "menu_settings": "Налаштування",
         "menu_optimization": "Оптимізація",
         "menu_operations": "Операції",
         "menu_view": "Вигляд",
         "menu_language": "Мова",
         "menu_about": "About",
         "open_elf": "Відкрити ELF...",
+        "load_arm_binary": "Завантажити ARM бінарний код...",
         "open_disasm": "Відкрити дизасембльований файл...",
-        "load_system_verilog": "Завантажити System Verilog",
-        "load_vhdl": "Завантажити VHDL",
-        "load_arm": "Завантажити ARM Assembly",
         "exit": "Вихід",
         "find": "Знайти...",
         "find_undefined": "Знайти Undefined",
-        "find_undefined_address": "Знайти Undefined address",
+        "find_undetbeh": "Знайти UndetBeh",
         "scan_elf_files": "Сканування ELF файлів",
         "scan_network": "Сканування локальної мережі",
         "scan_loaded_apps": "Сканування завантажених застосунків",
         "disassemble_combined": "Дизасемблювати разом",
         "translate_beh": "Транслювати в алгебру поведінок",
         "create_stack_maps": "Створення карт стеків",
+        "load_knowledge_base": "Завантажити базу знань...",
+        "deactivate_knowledge_base": "Деактивувати базу знань",
+        "view_knowledge_base": "Продивитись базу знань у вікні",
+        "create_algebraic_project": "Створити алгебраїчний проект",
         "translate": "Транслювати",
         "optimize_beh": "Оптимізувати специфікації алгебри поведінок",
         "remove_unreachable": "Видалити недосяжний код",
@@ -105,16 +116,10 @@ TRANSLATIONS = {
         "undefined_not_found_title": "Undefined не знайдено",
         "undefined_not_found_msg": "У поточному тексті алгебри поведінок немає Undefined.",
         "undefined_count": "{current} з {total} Undefined",
-        "undefined_address_title": "Undefined address",
-        "undefined_address_not_found_title": "Undefined address не знайдено",
-        "undefined_address_not_found_msg": "У поточному тексті алгебри поведінок немає Undefined address.",
-        "undefined_address_count": "{current} з {total} Undefined address",
-        "system_verilog_source": "Джерело System Verilog",
-        "vhdl_source": "Джерело VHDL",
-        "arm_source": "Джерело ARM Assembly",
-        "system_verilog_mode": "Режим System Verilog",
-        "vhdl_mode": "Режим VHDL",
-        "arm_mode": "Режим ARM Assembly",
+        "undetbeh_title": "UndetBeh",
+        "undetbeh_not_found_title": "UndetBeh не знайдено",
+        "undetbeh_not_found_msg": "У поточному тексті алгебри поведінок немає UndetBeh.",
+        "undetbeh_count": "{current} з {total} UndetBeh",
         "about_title": "About",
         "about_text": (
             "Транслятор алгебри поведінок\n\n"
@@ -123,26 +128,23 @@ TRANSLATIONS = {
             "Oleksandr Letychevskyi Copyright 2025-2026.\n"
             "All rights reserved under UK copyright law."
         ),
-        "select_system_verilog": "Виберіть файл System Verilog",
-        "system_verilog_files": "Файли System Verilog",
         "all_files": "Усі файли",
-        "loading_system_verilog": "Завантаження файлу System Verilog...",
         "load_cancelled": "Завантаження скасовано.",
-        "system_verilog_loaded": "Файл System Verilog завантажено.",
-        "loaded_system_verilog": "Завантажено файл System Verilog: {path}",
-        "select_vhdl": "Виберіть файл VHDL",
-        "vhdl_files": "Файли VHDL",
-        "loading_vhdl": "Завантаження файлу VHDL...",
-        "vhdl_loaded": "Файл VHDL завантажено.",
-        "loaded_vhdl": "Завантажено файл VHDL: {path}",
-        "select_arm": "Виберіть файл ARM Assembly",
-        "arm_files": "Файли ARM Assembly",
-        "loading_arm": "Завантаження файлу ARM Assembly...",
-        "arm_loaded": "Файл ARM Assembly завантажено.",
-        "loaded_arm": "Завантажено файл ARM Assembly: {path}",
+        "restore_session_title": "Відновити сесію",
+        "restore_session_msg": "Для цього ELF знайдена попередня сесія.\n\nЧас сесії: {time}\nЗроблено: {actions}\n\nВідновити сесію?",
+        "restore_session_loaded": "Попередню сесію відновлено: {path}",
+        "restore_session_missing": "Попередня сесія є в конфігурації, але файли сесії більше не знайдено.",
+        "session_action_open": "відкрито ELF",
+        "session_action_scan": "сканування ELF",
+        "session_action_disassemble": "дизасемблювання",
+        "session_action_translate": "трансляція",
+        "session_action_stack_map": "карта стеку",
+        "stack_map_loaded": "Файл карти стеку завантажено: {path}",
         "select_elf": "Виберіть ELF файл",
         "elf_or_all": "ELF або всі файли",
         "selected_elf": "Вибрано ELF: {path}",
+        "arm_binary_loaded_mock": "ARM бінарний код завантажено mock: {path}",
+        "arm_binary_files": "ARM бінарні файли",
         "select_scan_dir": "Виберіть директорію для пошуку ELF файлів",
         "scanning_dir": "Сканування директорії для пошуку ELF файлів...",
         "dir_scan_cancelled": "Сканування директорії скасовано.",
@@ -213,12 +215,6 @@ TRANSLATIONS = {
         "loading_disassembled": "Завантаження дизасембльованого файлу...",
         "disassembled_loaded": "Дизасембльований файл завантажено.",
         "loaded_disassembled": "Завантажено дизасембльований файл: {path}",
-        "no_system_verilog_title": "Немає System Verilog",
-        "no_system_verilog_msg": "Спочатку завантажте файл System Verilog .sv.",
-        "no_vhdl_title": "Немає VHDL",
-        "no_vhdl_msg": "Спочатку завантажте файл VHDL.",
-        "no_arm_title": "Немає ARM Assembly",
-        "no_arm_msg": "Спочатку завантажте текстовий файл ARM Assembly.",
         "no_disassembly_title": "Немає дизасемблювання",
         "no_disassembly_msg": "Спочатку дизасемблюйте ELF або завантажте існуючий дизасембльований файл.",
         "translation_running": "Виконується трансляція в алгебру поведінок...",
@@ -226,9 +222,6 @@ TRANSLATIONS = {
         "translation_completed": "Трансляцію завершено.",
         "translation_completed_path": "Трансляцію в алгебру поведінок завершено: {path}",
         "trace_created": "Створено файл трасування інструкцій: {path}",
-        "starting_sv_translation": "Запуск трансляції System Verilog в алгебру поведінок...",
-        "starting_vhdl_translation": "Запуск трансляції VHDL в алгебру поведінок...",
-        "starting_arm_translation": "Запуск трансляції ARM Assembly в алгебру поведінок...",
         "starting_beh_translation": "Запуск трансляції в алгебру поведінок з явною семантикою rip...",
         "translation_failed": "Помилка трансляції",
         "no_beh_title": "Немає алгебри поведінок",
@@ -259,6 +252,10 @@ TRANSLATIONS = {
         "file_truncated": "\n\n--- Попередній перегляд файлу обрізано на {size}. Повний файл збережено на диску. ---\n",
         "cancel_requested": "Надіслано запит на скасування. Очікування безпечної зупинки поточного кроку...",
         "cancel_requested_status": "Запит на скасування...",
+        "config_save_failed": "Помилка збереження конфігурації: {error}",
+        "generate_trace_json": "Генерувати trace JSON",
+        "generate_trace_tsv": "Генерувати trace TSV",
+        "generate_concretization_report": "Генерувати report конкретизації",
         "stack_map_running": "Створення карт стеків...",
         "stack_map_cancelled": "Створення карт стеків скасовано.",
         "stack_map_completed": "Карти стеків створено.",
@@ -270,6 +267,21 @@ TRANSLATIONS = {
         "stack_map_variables": "Змінні",
         "stack_map_stack": "Стек",
         "stack_map_preview": "Перегляд .smap",
+        "knowledge_base_files": "Файли бази знань",
+        "knowledge_base_loaded": "Базу знань завантажено: {path}",
+        "knowledge_base_default_loaded": "Базу знань x86 завантажено за замовчуванням: {path}",
+        "knowledge_base_default_missing": "База знань x86 за замовчуванням не знайдена: {path}",
+        "knowledge_base_deactivated": "Базу знань деактивовано.",
+        "knowledge_base_not_active_title": "База знань не активна",
+        "knowledge_base_not_active_msg": "Спочатку завантажте базу знань.",
+        "knowledge_base_view_title": "База знань",
+        "algebraic_project_running": "Створення алгебраїчного проекту...",
+        "algebraic_project_completed": "Алгебраїчний проект створено.",
+        "algebraic_project_completed_paths": "Алгебраїчний проект створено: {beh_path}; дії: {act_path}; середовище: {ini_path}",
+        "algebraic_project_failed": "Помилка створення алгебраїчного проекту",
+        "save_behaviour_project": "Зберегти файл поведінок проекту",
+        "behaviour_files": "Файли поведінок",
+        "actions_files": "Файли дій",
     },
     "en": {
         "app_title": "Translator Behaviour Algebra",
@@ -280,29 +292,30 @@ TRANSLATIONS = {
         "menu_edit": "Edit",
         "menu_scan": "Scan",
         "menu_actions": "Actions",
-        "menu_system_verilog": "System Verilog",
-        "menu_vhdl": "VHDL",
-        "menu_arm": "ARM Assembly",
+        "menu_knowledge_base": "Knowledge Base",
+        "menu_settings": "Settings",
         "menu_optimization": "Optimization",
         "menu_operations": "Operations",
         "menu_view": "View",
         "menu_language": "Language",
         "menu_about": "About",
         "open_elf": "Open ELF...",
+        "load_arm_binary": "Load ARM binary code...",
         "open_disasm": "Open Disassembled File...",
-        "load_system_verilog": "Load System Verilog",
-        "load_vhdl": "Load VHDL",
-        "load_arm": "Load ARM Assembly",
         "exit": "Exit",
         "find": "Find...",
         "find_undefined": "Find Undefined",
-        "find_undefined_address": "Find Undefined address",
+        "find_undetbeh": "Find UndetBeh",
         "scan_elf_files": "Scan ELF files",
         "scan_network": "Scan local network",
         "scan_loaded_apps": "Scan loaded applications",
         "disassemble_combined": "Disassemble Combined",
         "translate_beh": "Translate to Behaviour Algebra",
         "create_stack_maps": "Create stack maps",
+        "load_knowledge_base": "Load Knowledge Base...",
+        "deactivate_knowledge_base": "Deactivate Knowledge Base",
+        "view_knowledge_base": "View Knowledge Base in Window",
+        "create_algebraic_project": "Create Algebraic Project",
         "translate": "Translate",
         "optimize_beh": "Optimize Behavior Algebra Specifications",
         "remove_unreachable": "Remove unreachable code",
@@ -344,16 +357,10 @@ TRANSLATIONS = {
         "undefined_not_found_title": "Undefined not found",
         "undefined_not_found_msg": "There is no Undefined in the current Behaviour Algebra text.",
         "undefined_count": "{current} of {total} Undefined",
-        "undefined_address_title": "Undefined address",
-        "undefined_address_not_found_title": "Undefined address not found",
-        "undefined_address_not_found_msg": "There is no Undefined address in the current Behaviour Algebra text.",
-        "undefined_address_count": "{current} of {total} Undefined address",
-        "system_verilog_source": "System Verilog source",
-        "vhdl_source": "VHDL source",
-        "arm_source": "ARM Assembly source",
-        "system_verilog_mode": "System Verilog mode",
-        "vhdl_mode": "VHDL mode",
-        "arm_mode": "ARM Assembly mode",
+        "undetbeh_title": "UndetBeh",
+        "undetbeh_not_found_title": "UndetBeh not found",
+        "undetbeh_not_found_msg": "There is no UndetBeh in the current Behaviour Algebra text.",
+        "undetbeh_count": "{current} of {total} UndetBeh",
         "about_title": "About",
         "about_text": (
             "Translator Behaviour Algebra\n\n"
@@ -362,26 +369,23 @@ TRANSLATIONS = {
             "Oleksandr Letychevskyi Copyright 2025-2026.\n"
             "All rights reserved under UK copyright law."
         ),
-        "select_system_verilog": "Load System Verilog file",
-        "system_verilog_files": "System Verilog files",
         "all_files": "All files",
-        "loading_system_verilog": "Loading System Verilog file...",
         "load_cancelled": "Load cancelled.",
-        "system_verilog_loaded": "System Verilog file loaded.",
-        "loaded_system_verilog": "Loaded System Verilog file: {path}",
-        "select_vhdl": "Load VHDL file",
-        "vhdl_files": "VHDL files",
-        "loading_vhdl": "Loading VHDL file...",
-        "vhdl_loaded": "VHDL file loaded.",
-        "loaded_vhdl": "Loaded VHDL file: {path}",
-        "select_arm": "Load ARM Assembly file",
-        "arm_files": "ARM Assembly files",
-        "loading_arm": "Loading ARM Assembly file...",
-        "arm_loaded": "ARM Assembly file loaded.",
-        "loaded_arm": "Loaded ARM Assembly file: {path}",
+        "restore_session_title": "Restore session",
+        "restore_session_msg": "A previous session was found for this ELF.\n\nSession time: {time}\nCompleted: {actions}\n\nRestore session?",
+        "restore_session_loaded": "Previous session restored: {path}",
+        "restore_session_missing": "A previous session exists in the config, but the session files are no longer present.",
+        "session_action_open": "opened ELF",
+        "session_action_scan": "ELF scan",
+        "session_action_disassemble": "disassembly",
+        "session_action_translate": "translation",
+        "session_action_stack_map": "stack map",
+        "stack_map_loaded": "Stack map file loaded: {path}",
         "select_elf": "Select ELF file",
         "elf_or_all": "ELF or all files",
         "selected_elf": "Selected ELF: {path}",
+        "arm_binary_loaded_mock": "ARM binary code loaded mock: {path}",
+        "arm_binary_files": "ARM binary files",
         "select_scan_dir": "Select directory to scan for ELF files",
         "scanning_dir": "Scanning directory for ELF files...",
         "dir_scan_cancelled": "Directory scan cancelled.",
@@ -452,12 +456,6 @@ TRANSLATIONS = {
         "loading_disassembled": "Loading disassembled file...",
         "disassembled_loaded": "Disassembled file loaded.",
         "loaded_disassembled": "Loaded disassembled file: {path}",
-        "no_system_verilog_title": "No System Verilog",
-        "no_system_verilog_msg": "Please load a System Verilog .sv file first.",
-        "no_vhdl_title": "No VHDL",
-        "no_vhdl_msg": "Please load a VHDL file first.",
-        "no_arm_title": "No ARM Assembly",
-        "no_arm_msg": "Please load a textual ARM Assembly file first.",
         "no_disassembly_title": "No disassembly",
         "no_disassembly_msg": "Please disassemble an ELF or load an existing disassembled file first.",
         "translation_running": "Translation to Behaviour Algebra is running...",
@@ -465,9 +463,6 @@ TRANSLATIONS = {
         "translation_completed": "Translation completed.",
         "translation_completed_path": "Behaviour Algebra translation completed: {path}",
         "trace_created": "Instruction trace file created: {path}",
-        "starting_sv_translation": "Starting System Verilog Behaviour Algebra translation...",
-        "starting_vhdl_translation": "Starting VHDL Behaviour Algebra translation...",
-        "starting_arm_translation": "Starting ARM Assembly Behaviour Algebra translation...",
         "starting_beh_translation": "Starting Behaviour Algebra translation with explicit rip semantics...",
         "translation_failed": "Translation failed",
         "no_beh_title": "No Behaviour Algebra",
@@ -498,6 +493,10 @@ TRANSLATIONS = {
         "file_truncated": "\n\n--- File truncated in GUI preview at {size}. Full file is saved on disk. ---\n",
         "cancel_requested": "Cancel requested. Waiting for current step to stop safely...",
         "cancel_requested_status": "Cancel requested...",
+        "config_save_failed": "Config save failed: {error}",
+        "generate_trace_json": "Generate trace JSON",
+        "generate_trace_tsv": "Generate trace TSV",
+        "generate_concretization_report": "Generate concretization report",
         "stack_map_running": "Creating stack maps...",
         "stack_map_cancelled": "Stack map creation cancelled.",
         "stack_map_completed": "Stack maps created.",
@@ -509,6 +508,21 @@ TRANSLATIONS = {
         "stack_map_variables": "Variables",
         "stack_map_stack": "Stack",
         "stack_map_preview": ".smap preview",
+        "knowledge_base_files": "Knowledge base files",
+        "knowledge_base_loaded": "Knowledge base loaded: {path}",
+        "knowledge_base_default_loaded": "Default x86 knowledge base loaded: {path}",
+        "knowledge_base_default_missing": "Default x86 knowledge base was not found: {path}",
+        "knowledge_base_deactivated": "Knowledge base deactivated.",
+        "knowledge_base_not_active_title": "Knowledge base is not active",
+        "knowledge_base_not_active_msg": "Please load a knowledge base first.",
+        "knowledge_base_view_title": "Knowledge Base",
+        "algebraic_project_running": "Creating algebraic project...",
+        "algebraic_project_completed": "Algebraic project created.",
+        "algebraic_project_completed_paths": "Algebraic project created: {beh_path}; actions: {act_path}; environment: {ini_path}",
+        "algebraic_project_failed": "Create algebraic project failed",
+        "save_behaviour_project": "Save project behaviour file",
+        "behaviour_files": "Behaviour files",
+        "actions_files": "Action files",
     },
 }
 
@@ -525,14 +539,17 @@ class BehaviourAlgebraElfGui(tk.Tk):
         self.current_elf_path: str | None = None
         self.current_disasm_path: str | None = None
         self.current_beh_path: str | None = None
+        self.current_stack_map_path: str | None = None
         self.current_trace_path: str | None = None
         self.current_beh_stats: BehaviourAlgebraStats | None = None
         self.current_concretization_resolved: int | None = None
         self.current_concretization_unresolved: int | None = None
-        self.current_system_verilog_path: str | None = None
-        self.current_vhdl_path: str | None = None
-        self.current_arm_asm_path: str | None = None
-        self.input_mode: str = "elf"  # "elf", "system_verilog", "vhdl", or "arm_asm"
+        self.current_guard_actions: list[tuple[str, str]] = []
+        self.config_path = CONFIG_PATH
+        self.app_config = self._load_app_config()
+        configured_kb_path = self.app_config.get("knowledge_base_path")
+        self.knowledge_base_path: str | None = configured_kb_path if configured_kb_path else default_knowledge_base_path()
+        self.knowledge_base_active = bool(self.knowledge_base_path and Path(self.knowledge_base_path).exists())
 
         self._cancel_event: threading.Event | None = None
         self._busy = False
@@ -565,18 +582,186 @@ class BehaviourAlgebraElfGui(tk.Tk):
         self.var_show_disassembly = tk.BooleanVar(value=True)
         self.var_show_behaviour = tk.BooleanVar(value=True)
         self.var_show_log = tk.BooleanVar(value=True)
+        self.var_generate_trace_json = tk.BooleanVar(value=self.app_config.get("generate_trace_json") is True)
+        self.var_generate_trace_tsv = tk.BooleanVar(value=self.app_config.get("generate_trace_tsv") is True)
+        self.var_generate_concretization_report = tk.BooleanVar(value=self.app_config.get("generate_concretization_report") is True)
 
         self._create_menu()
         self._create_toolbar()
         self._create_layout()
         self.bind_all("<Control-f>", self.show_find_dialog)
         self.bind_all("<Control-F>", self.show_find_dialog)
+        if self.knowledge_base_active and self.knowledge_base_path:
+            self._log(self._tr("knowledge_base_default_loaded", path=self.knowledge_base_path))
+        elif self.knowledge_base_path:
+            self._log(self._tr("knowledge_base_default_missing", path=self.knowledge_base_path))
         self._set_status(self._tr("ready"))
 
     def _tr(self, key: str, **kwargs) -> str:
         language = self.language_var.get() if hasattr(self, "language_var") else "uk"
         text = TRANSLATIONS.get(language, TRANSLATIONS["uk"]).get(key, TRANSLATIONS["en"].get(key, key))
         return text.format(**kwargs) if kwargs else text
+
+    def _load_app_config(self) -> dict[str, str]:
+        try:
+            with open(self.config_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def _save_app_config(self) -> None:
+        try:
+            with open(self.config_path, "w", encoding="utf-8") as fh:
+                json.dump(self.app_config, fh, indent=2, ensure_ascii=False)
+                fh.write("\n")
+        except OSError as exc:
+            self._log(self._tr("config_save_failed", error=exc))
+
+    def _last_elf_directory(self) -> str | None:
+        directory = self.app_config.get("last_elf_directory")
+        if directory and Path(directory).is_dir():
+            return directory
+        return None
+
+    def _remember_elf_directory(self, elf_path: str) -> None:
+        directory = str(Path(elf_path).resolve().parent)
+        self.app_config["last_elf_directory"] = directory
+        self._save_app_config()
+
+    def _save_generation_settings(self) -> None:
+        self.app_config["generate_trace_json"] = bool(self.var_generate_trace_json.get())
+        self.app_config["generate_trace_tsv"] = bool(self.var_generate_trace_tsv.get())
+        self.app_config["generate_concretization_report"] = bool(self.var_generate_concretization_report.get())
+        self._save_app_config()
+
+    def _session_key(self, elf_path: str | None = None) -> str | None:
+        path = elf_path or self.current_elf_path
+        if not path:
+            return None
+        return str(Path(path).resolve())
+
+    def _sessions_config(self) -> dict:
+        sessions = self.app_config.setdefault("sessions", {})
+        if not isinstance(sessions, dict):
+            sessions = {}
+            self.app_config["sessions"] = sessions
+        return sessions
+
+    def _current_session(self, elf_path: str | None = None) -> dict | None:
+        key = self._session_key(elf_path)
+        if not key:
+            return None
+        session = self._sessions_config().get(key)
+        return session if isinstance(session, dict) else None
+
+    def _session_existing_artifacts(self, session: dict) -> dict[str, str]:
+        artifacts: dict[str, str] = {}
+        for key in ("disasm_path", "beh_path", "stack_map_path"):
+            value = session.get(key)
+            if isinstance(value, str) and value and Path(value).exists():
+                artifacts[key] = value
+        return artifacts
+
+    def _session_actions_text(self, session: dict, artifacts: dict[str, str]) -> str:
+        action_keys = [item for item in session.get("actions", []) if isinstance(item, str)]
+        labels = [self._tr(f"session_action_{key}") for key in action_keys if f"session_action_{key}" in TRANSLATIONS["uk"]]
+        if "disasm_path" in artifacts and self._tr("session_action_disassemble") not in labels:
+            labels.append(self._tr("session_action_disassemble"))
+        if "beh_path" in artifacts and self._tr("session_action_translate") not in labels:
+            labels.append(self._tr("session_action_translate"))
+        if "stack_map_path" in artifacts and self._tr("session_action_stack_map") not in labels:
+            labels.append(self._tr("session_action_stack_map"))
+        return ", ".join(labels) if labels else "-"
+
+    def _record_session(self, action: str | None = None, **paths: str | None) -> None:
+        key = self._session_key()
+        if not key:
+            return
+        sessions = self._sessions_config()
+        session = sessions.setdefault(key, {})
+        if not isinstance(session, dict):
+            session = {}
+            sessions[key] = session
+        session["elf_path"] = key
+        session["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        actions = session.setdefault("actions", [])
+        if not isinstance(actions, list):
+            actions = []
+            session["actions"] = actions
+        if action and action not in actions:
+            actions.append(action)
+        for field, path in paths.items():
+            if path:
+                session[field] = str(Path(path).resolve())
+        self._save_app_config()
+
+    def _restore_session_if_available(self, elf_path: str) -> bool:
+        session = self._current_session(elf_path)
+        if not session:
+            return False
+        artifacts = self._session_existing_artifacts(session)
+        if not artifacts:
+            self._log(self._tr("restore_session_missing"))
+            return False
+        session_time = str(session.get("updated_at") or "-")
+        actions = self._session_actions_text(session, artifacts)
+        restore = messagebox.askyesno(
+            self._tr("restore_session_title"),
+            self._tr("restore_session_msg", time=session_time, actions=actions),
+        )
+        if not restore:
+            return False
+        self._restore_session_artifacts(artifacts)
+        self._log(self._tr("restore_session_loaded", path=elf_path))
+        return True
+
+    def _restore_session_artifacts(self, artifacts: dict[str, str]) -> None:
+        disasm_path = artifacts.get("disasm_path")
+        if disasm_path:
+            self.current_disasm_path = disasm_path
+            self._load_text_file(disasm_path, self.disasm_text)
+        beh_path = artifacts.get("beh_path")
+        if beh_path:
+            self.current_beh_path = beh_path
+            trace_paths = [
+                str(Path(beh_path).with_suffix(".trace.tsv")),
+                str(Path(beh_path).with_suffix(".trace.json")),
+            ]
+            existing_trace_paths = [path for path in trace_paths if Path(path).exists()]
+            self.current_trace_path = existing_trace_paths[0] if existing_trace_paths else None
+            self.current_beh_stats = analyse_behaviour_algebra_file(beh_path)
+            self._load_text_file(beh_path, self.beh_text)
+        stack_map_path = artifacts.get("stack_map_path")
+        if stack_map_path:
+            self.current_stack_map_path = stack_map_path
+            self._show_stack_map_file_dialog(stack_map_path)
+            self._log(self._tr("stack_map_loaded", path=stack_map_path))
+        self._refresh_statistics()
+
+    def _elf_named_artifact_path(self, extension: str, directory: str | Path | None = None) -> Path:
+        if not extension.startswith("."):
+            extension = "." + extension
+        if self.current_elf_path:
+            base = Path(self.current_elf_path).stem
+        elif self.scan_result:
+            base = Path(self.scan_result.elf_path).stem
+        else:
+            base = Path(self.current_beh_path or self.current_disasm_path or "project").stem
+            changed = True
+            while changed:
+                changed = False
+                for suffix in (".combined", ".concretized"):
+                    if not base.endswith(suffix):
+                        continue
+                    base = base[: -len(suffix)]
+                    changed = True
+        if directory is None:
+            source = Path(self.current_beh_path or self.current_disasm_path or self.current_elf_path or ".")
+            directory_path = source.resolve().parent if source != Path(".") else Path.cwd()
+        else:
+            directory_path = Path(directory).resolve()
+        return directory_path / f"{base}{extension}"
 
     def _set_language(self, language: str) -> None:
         self.language_var.set(language)
@@ -624,10 +809,8 @@ class BehaviourAlgebraElfGui(tk.Tk):
 
         file_menu = tk.Menu(menubar, tearoff=False)
         file_menu.add_command(label=self._tr("open_elf"), command=self.open_elf)
+        file_menu.add_command(label=self._tr("load_arm_binary"), command=self.load_arm_binary_mock)
         file_menu.add_command(label=self._tr("open_disasm"), command=self.open_disassembled_file)
-        file_menu.add_command(label=self._tr("load_system_verilog"), command=self.load_system_verilog)
-        file_menu.add_command(label=self._tr("load_vhdl"), command=self.load_vhdl)
-        file_menu.add_command(label=self._tr("load_arm"), command=self.load_arm_assembly)
         file_menu.add_separator()
         file_menu.add_command(label=self._tr("exit"), command=self.destroy)
         menubar.add_cascade(label=self._tr("menu_file"), menu=file_menu)
@@ -635,7 +818,7 @@ class BehaviourAlgebraElfGui(tk.Tk):
         edit_menu = tk.Menu(menubar, tearoff=False)
         edit_menu.add_command(label=self._tr("find"), accelerator="Ctrl+F", command=self.show_find_dialog)
         edit_menu.add_command(label=self._tr("find_undefined"), command=self.show_undefined_finder)
-        edit_menu.add_command(label=self._tr("find_undefined_address"), command=self.show_undefined_address_finder)
+        edit_menu.add_command(label=self._tr("find_undetbeh"), command=self.show_undetbeh_finder)
         menubar.add_cascade(label=self._tr("menu_edit"), menu=edit_menu)
 
         scan_menu = tk.Menu(menubar, tearoff=False)
@@ -650,20 +833,19 @@ class BehaviourAlgebraElfGui(tk.Tk):
         actions_menu.add_command(label=self._tr("create_stack_maps"), command=self.create_stack_maps_current)
         menubar.add_cascade(label=self._tr("menu_actions"), menu=actions_menu)
 
-        system_verilog_menu = tk.Menu(menubar, tearoff=False)
-        system_verilog_menu.add_command(label=self._tr("load_system_verilog"), command=self.load_system_verilog)
-        system_verilog_menu.add_command(label=self._tr("translate"), command=self.translate_current)
-        menubar.add_cascade(label=self._tr("menu_system_verilog"), menu=system_verilog_menu)
+        knowledge_base_menu = tk.Menu(menubar, tearoff=False)
+        knowledge_base_menu.add_command(label=self._tr("load_knowledge_base"), command=self.load_knowledge_base_current)
+        knowledge_base_menu.add_command(label=self._tr("deactivate_knowledge_base"), command=self.deactivate_knowledge_base_current)
+        knowledge_base_menu.add_command(label=self._tr("view_knowledge_base"), command=self.view_knowledge_base_current)
+        knowledge_base_menu.add_separator()
+        knowledge_base_menu.add_command(label=self._tr("create_algebraic_project"), command=self.create_algebraic_project_current)
+        menubar.add_cascade(label=self._tr("menu_knowledge_base"), menu=knowledge_base_menu)
 
-        vhdl_menu = tk.Menu(menubar, tearoff=False)
-        vhdl_menu.add_command(label=self._tr("load_vhdl"), command=self.load_vhdl)
-        vhdl_menu.add_command(label=self._tr("translate"), command=self.translate_current)
-        menubar.add_cascade(label=self._tr("menu_vhdl"), menu=vhdl_menu)
-
-        arm_menu = tk.Menu(menubar, tearoff=False)
-        arm_menu.add_command(label=self._tr("load_arm"), command=self.load_arm_assembly)
-        arm_menu.add_command(label=self._tr("translate"), command=self.translate_current)
-        menubar.add_cascade(label=self._tr("menu_arm"), menu=arm_menu)
+        settings_menu = tk.Menu(menubar, tearoff=False)
+        settings_menu.add_checkbutton(label=self._tr("generate_trace_json"), variable=self.var_generate_trace_json, command=self._save_generation_settings)
+        settings_menu.add_checkbutton(label=self._tr("generate_trace_tsv"), variable=self.var_generate_trace_tsv, command=self._save_generation_settings)
+        settings_menu.add_checkbutton(label=self._tr("generate_concretization_report"), variable=self.var_generate_concretization_report, command=self._save_generation_settings)
+        menubar.add_cascade(label=self._tr("menu_settings"), menu=settings_menu)
 
         optimization_menu = tk.Menu(menubar, tearoff=False)
         optimization_menu.add_command(label=self._tr("optimize_beh"), command=self.optimize_behavior_algebra_specifications_current)
@@ -693,7 +875,7 @@ class BehaviourAlgebraElfGui(tk.Tk):
 
         menubar.add_command(label=self._tr("menu_about"), command=self.show_about)
 
-        self._menus = [file_menu, edit_menu, scan_menu, actions_menu, system_verilog_menu, vhdl_menu, arm_menu, optimization_menu, operations_menu, view_menu, language_menu]
+        self._menus = [file_menu, edit_menu, scan_menu, actions_menu, knowledge_base_menu, settings_menu, optimization_menu, operations_menu, view_menu, language_menu]
         self.config(menu=menubar)
 
     def _create_toolbar(self) -> None:
@@ -942,13 +1124,13 @@ class BehaviourAlgebraElfGui(tk.Tk):
         )
         self._show_undefined_like_finder()
 
-    def show_undefined_address_finder(self) -> None:
+    def show_undetbeh_finder(self) -> None:
         self._configure_undefined_finder(
-            phrase="Undefined address",
-            title_key="undefined_address_title",
-            not_found_title_key="undefined_address_not_found_title",
-            not_found_msg_key="undefined_address_not_found_msg",
-            count_key="undefined_address_count",
+            phrase="UndetBeh",
+            title_key="undetbeh_title",
+            not_found_title_key="undetbeh_not_found_title",
+            not_found_msg_key="undetbeh_not_found_msg",
+            count_key="undetbeh_count",
         )
         self._show_undefined_like_finder()
 
@@ -1203,151 +1385,143 @@ class BehaviourAlgebraElfGui(tk.Tk):
         messagebox.showerror(title, message)
 
     def _apply_input_mode_ui(self) -> None:
-        """Update toolbar/window labels for ELF, System Verilog, or VHDL mode."""
+        """Update toolbar/window labels for ELF mode."""
         if not hasattr(self, "_toolbar_button_by_key"):
             return
 
-        if self.input_mode in {"system_verilog", "vhdl", "arm_asm"}:
-            for _key, btn in self._toolbar_button_by_key.items():
-                btn.pack_forget()
-
-            # In HDL modes the toolbar intentionally has only one action button.
-            # It is packed at the left, the same side as the x86 toolbar buttons.
-            translate_btn = self._toolbar_button_by_key.get("toolbar_translate")
-            if translate_btn is not None:
-                translate_btn.pack(side=tk.LEFT, padx=2)
-
-            if hasattr(self, "disasm_frame"):
-                if self.input_mode == "system_verilog":
-                    self.disasm_frame.configure(text=self._tr("system_verilog_source"))
-                elif self.input_mode == "vhdl":
-                    self.disasm_frame.configure(text=self._tr("vhdl_source"))
-                else:
-                    self.disasm_frame.configure(text=self._tr("arm_source"))
-            if hasattr(self, "elf_label"):
-                if self.input_mode == "system_verilog":
-                    self.elf_label.configure(text=self.current_system_verilog_path or self._tr("system_verilog_mode"))
-                elif self.input_mode == "vhdl":
-                    self.elf_label.configure(text=self.current_vhdl_path or self._tr("vhdl_mode"))
-                else:
-                    self.elf_label.configure(text=self.current_arm_asm_path or self._tr("arm_mode"))
-        else:
-            for key in ["toolbar_open_elf", "toolbar_scan", "toolbar_disassemble", "toolbar_open_disasm", "toolbar_translate", "toolbar_concretize", "toolbar_remove_unreachable"]:
-                btn = self._toolbar_button_by_key.get(key)
-                if btn is not None and not btn.winfo_manager():
-                    btn.pack(side=tk.LEFT, padx=2, before=self.elf_label)
-            if hasattr(self, "disasm_frame"):
-                self.disasm_frame.configure(text=self._tr("disassembled_code"))
-            if hasattr(self, "elf_label"):
-                self.elf_label.configure(text=self.current_elf_path or self._tr("no_elf_selected"))
-
-    def load_system_verilog(self) -> None:
-        path = filedialog.askopenfilename(
-            title=self._tr("select_system_verilog"),
-            filetypes=[(self._tr("system_verilog_files"), "*.sv"), (self._tr("all_files"), "*")],
-        )
-        if not path:
-            return
-        self.input_mode = "system_verilog"
-        self.current_system_verilog_path = path
-        self.current_elf_path = None
-        self.current_vhdl_path = None
-        self.current_arm_asm_path = None
-        self.scan_result = None
-        self.current_disasm_path = path
-        self.current_beh_path = None
-        self.current_trace_path = None
-        self.current_beh_stats = None
-        self.current_concretization_resolved = None
-        self.current_concretization_unresolved = None
-        self._apply_input_mode_ui()
-        cancel_event = self._start_progress(self._tr("loading_system_verilog"))
-        def finish() -> None:
-            if self._is_cancelled(cancel_event):
-                self._stop_progress(self._tr("load_cancelled"))
-                return
-            self._load_text_file(path, self.disasm_text)
-            self._refresh_statistics()
-            self._stop_progress(self._tr("system_verilog_loaded"))
-            self._log(self._tr("loaded_system_verilog", path=path))
-        self.after(50, finish)
-
-    def _translate_system_verilog_to_behaviour(self, path: str) -> str:
-        return TranslateSystemVerilogBehaviour(path)
-
-    def load_vhdl(self) -> None:
-        path = filedialog.askopenfilename(
-            title=self._tr("select_vhdl"),
-            filetypes=[(self._tr("vhdl_files"), "*.vhd *.vhdl"), (self._tr("all_files"), "*")],
-        )
-        if not path:
-            return
-        self.input_mode = "vhdl"
-        self.current_vhdl_path = path
-        self.current_system_verilog_path = None
-        self.current_arm_asm_path = None
-        self.current_elf_path = None
-        self.scan_result = None
-        self.current_disasm_path = path
-        self.current_beh_path = None
-        self.current_trace_path = None
-        self.current_beh_stats = None
-        self.current_concretization_resolved = None
-        self.current_concretization_unresolved = None
-        self._apply_input_mode_ui()
-        cancel_event = self._start_progress(self._tr("loading_vhdl"))
-
-        def finish() -> None:
-            if self._is_cancelled(cancel_event):
-                self._stop_progress(self._tr("load_cancelled"))
-                return
-            self._load_text_file(path, self.disasm_text)
-            self._refresh_statistics()
-            self._stop_progress(self._tr("vhdl_loaded"))
-            self._log(self._tr("loaded_vhdl", path=path))
-
-        self.after(50, finish)
-
-    def _translate_vhdl_to_behaviour(self, path: str) -> str:
-        return TranslateVhdlBehaviour(path)
-
-    def load_arm_assembly(self) -> None:
-        path = filedialog.askopenfilename(
-            title=self._tr("select_arm"),
-            filetypes=[(self._tr("arm_files"), "*.s *.S *.asm"), (self._tr("all_files"), "*")],
-        )
-        if not path:
-            return
-        self.input_mode = "arm_asm"
-        self.current_arm_asm_path = path
-        self.current_system_verilog_path = None
-        self.current_vhdl_path = None
-        self.current_elf_path = None
-        self.scan_result = None
-        self.current_disasm_path = path
-        self.current_beh_path = None
-        self.current_trace_path = None
-        self.current_beh_stats = None
-        self.current_concretization_resolved = None
-        self.current_concretization_unresolved = None
-        self._apply_input_mode_ui()
-        cancel_event = self._start_progress(self._tr("loading_arm"))
-
-        def finish() -> None:
-            if self._is_cancelled(cancel_event):
-                self._stop_progress(self._tr("load_cancelled"))
-                return
-            self._load_text_file(path, self.disasm_text)
-            self._refresh_statistics()
-            self._stop_progress(self._tr("arm_loaded"))
-            self._log(self._tr("loaded_arm", path=path))
-
-        self.after(50, finish)
-
-    def _translate_arm_assembly_to_behaviour(self, path: str) -> str:
-        return TranslateArmAssemblyBehaviour(path)
+        for key in ["toolbar_open_elf", "toolbar_scan", "toolbar_disassemble", "toolbar_open_disasm", "toolbar_translate", "toolbar_concretize", "toolbar_remove_unreachable"]:
+            btn = self._toolbar_button_by_key.get(key)
+            if btn is not None and not btn.winfo_manager():
+                btn.pack(side=tk.LEFT, padx=2, before=self.elf_label)
+        if hasattr(self, "disasm_frame"):
+            self.disasm_frame.configure(text=self._tr("disassembled_code"))
+        if hasattr(self, "elf_label"):
+            self.elf_label.configure(text=self.current_elf_path or self._tr("no_elf_selected"))
 
     # -------------------------- actions --------------------------
+    def _knowledge_base_files(self) -> dict:
+        return {
+            "knowledge_base": self.knowledge_base_path,
+            "knowledge_base_active": self.knowledge_base_active,
+            "generate_trace_json": bool(self.var_generate_trace_json.get()),
+            "generate_trace_tsv": bool(self.var_generate_trace_tsv.get()),
+        }
+
+    def _active_knowledge_base_path(self) -> str | None:
+        if self.knowledge_base_active and self.knowledge_base_path and Path(self.knowledge_base_path).exists():
+            return self.knowledge_base_path
+        return None
+
+    def load_knowledge_base_current(self) -> None:
+        path = filedialog.askopenfilename(
+            title=self._tr("load_knowledge_base"),
+            initialdir=str(Path(default_knowledge_base_path()).parent),
+            filetypes=[(self._tr("knowledge_base_files"), "*.knb"), (self._tr("text_files"), "*.txt"), (self._tr("all_files"), "*")],
+        )
+        if not path:
+            return
+        try:
+            parse_knowledge_base(path)
+        except Exception as exc:
+            self._show_error(self._tr("knowledge_base_not_active_title"), str(exc))
+            return
+        self.knowledge_base_path = str(Path(path).resolve())
+        self.knowledge_base_active = True
+        self.app_config["knowledge_base_path"] = self.knowledge_base_path
+        self._save_app_config()
+        self._log(self._tr("knowledge_base_loaded", path=self.knowledge_base_path))
+
+    def deactivate_knowledge_base_current(self) -> None:
+        self.knowledge_base_active = False
+        self._log(self._tr("knowledge_base_deactivated"))
+
+    def view_knowledge_base_current(self) -> None:
+        kb_path = self._active_knowledge_base_path()
+        if not kb_path:
+            messagebox.showwarning(self._tr("knowledge_base_not_active_title"), self._tr("knowledge_base_not_active_msg"))
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title(self._tr("knowledge_base_view_title"))
+        dialog.transient(self)
+        dialog.geometry("1100x760")
+        dialog.minsize(760, 420)
+
+        frame = ttk.LabelFrame(dialog, text=kb_path, padding=6)
+        frame.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        preview = ScrolledText(frame, wrap=tk.NONE, undo=False)
+        preview.pack(fill=tk.BOTH, expand=True)
+        try:
+            preview.insert(tk.END, Path(kb_path).read_text(encoding="utf-8", errors="replace"))
+        except OSError as exc:
+            preview.insert(tk.END, str(exc))
+        preview.configure(state=tk.DISABLED)
+
+        button_frame = ttk.Frame(dialog, padding=(8, 0, 8, 8))
+        button_frame.pack(fill=tk.X)
+        ttk.Button(button_frame, text=self._tr("close"), command=dialog.destroy).pack(side=tk.RIGHT)
+
+    def create_algebraic_project_current(self) -> None:
+        current = self._ensure_behaviour_text_loaded()
+        if current is None:
+            return
+        kb_path = self._active_knowledge_base_path()
+        if not kb_path:
+            messagebox.showwarning(self._tr("knowledge_base_not_active_title"), self._tr("knowledge_base_not_active_msg"))
+            return
+
+        if self.current_beh_path:
+            beh_path = str(self._elf_named_artifact_path(".beh", Path(self.current_beh_path).resolve().parent))
+        else:
+            default_beh_path = self._elf_named_artifact_path(".beh")
+            beh_path = filedialog.asksaveasfilename(
+                title=self._tr("save_behaviour_project"),
+                initialfile=default_beh_path.name,
+                initialdir=str(default_beh_path.parent),
+                defaultextension=".beh",
+                filetypes=[(self._tr("behaviour_files"), "*.beh"), (self._tr("text_files"), "*.txt"), (self._tr("all_files"), "*")],
+            )
+            if not beh_path:
+                return
+            beh_path = str(self._elf_named_artifact_path(".beh", Path(beh_path).resolve().parent))
+
+        cancel_event = self._start_progress(self._tr("algebraic_project_running"))
+
+        def finish_success(saved_beh_path: str, act_path: str, ini_path: str) -> None:
+            if self._is_cancelled(cancel_event):
+                self._stop_progress(self._tr("load_cancelled"))
+                return
+            self.current_beh_path = saved_beh_path
+            self.current_beh_stats = analyse_behaviour_algebra_file(saved_beh_path)
+            self._load_text_file(saved_beh_path, self.beh_text)
+            self._refresh_statistics()
+            self._stop_progress(self._tr("algebraic_project_completed"))
+            self._log(self._tr("algebraic_project_completed_paths", beh_path=saved_beh_path, act_path=act_path, ini_path=ini_path or "-"))
+            self._record_session("translate", beh_path=saved_beh_path, disasm_path=self.current_disasm_path)
+
+        def worker() -> None:
+            try:
+                kb = parse_knowledge_base(kb_path)
+                guarded_current, guard_actions = replace_inline_guard_actions_in_text(current)
+                if not guard_actions:
+                    guard_actions = self.current_guard_actions
+                project_text = build_behaviour_project_text(guarded_current, kb)
+                action_text = build_actions_project_text(kb, guard_actions)
+                environment_text = build_environment_project_text(kb)
+                saved_beh = self._elf_named_artifact_path(".beh", Path(beh_path).resolve().parent)
+                saved_beh_path = str(saved_beh)
+                act_path = str(saved_beh.with_suffix(".act"))
+                ini_path = str(saved_beh.with_suffix(".ini"))
+                Path(saved_beh_path).write_text(project_text, encoding="utf-8")
+                Path(act_path).write_text(action_text, encoding="utf-8")
+                Path(ini_path).write_text(environment_text, encoding="utf-8")
+                self.after(0, finish_success, saved_beh_path, act_path, ini_path)
+            except Exception as exc:
+                self._log(f"{self._tr('algebraic_project_failed')}: {exc}")
+                self._stop_progress(self._tr("algebraic_project_failed"))
+                self._show_error(self._tr("algebraic_project_failed"), str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def show_about(self) -> None:
         messagebox.showinfo(
             self._tr("about_title"),
@@ -1355,30 +1529,54 @@ class BehaviourAlgebraElfGui(tk.Tk):
         )
 
     def open_elf(self) -> None:
-        path = filedialog.askopenfilename(title=self._tr("select_elf"), filetypes=[(self._tr("elf_or_all"), "*"), (self._tr("all_files"), "*")])
+        options = {
+            "title": self._tr("select_elf"),
+            "filetypes": [(self._tr("elf_or_all"), "*"), (self._tr("all_files"), "*")],
+        }
+        last_dir = self._last_elf_directory()
+        if last_dir:
+            options["initialdir"] = last_dir
+        path = filedialog.askopenfilename(**options)
         if not path:
             return
         self._open_elf_path(path)
 
+    def load_arm_binary_mock(self) -> None:
+        path = filedialog.askopenfilename(
+            title=self._tr("load_arm_binary"),
+            filetypes=[(self._tr("arm_binary_files"), "*"), (self._tr("all_files"), "*")],
+        )
+        if not path:
+            return
+        self._log(self._tr("arm_binary_loaded_mock", path=path))
+        messagebox.showinfo(self._tr("mock_title"), self._tr("arm_binary_loaded_mock", path=path))
+
     def _open_elf_path(self, path: str) -> None:
-        self.input_mode = "elf"
-        self.current_system_verilog_path = None
-        self.current_vhdl_path = None
-        self.current_arm_asm_path = None
+        self._remember_elf_directory(path)
         self.current_elf_path = path
         self.current_disasm_path = None
         self.current_beh_path = None
+        self.current_stack_map_path = None
         self.current_trace_path = None
         self.current_beh_stats = None
         self.current_concretization_resolved = None
         self.current_concretization_unresolved = None
+        self.current_guard_actions = []
         self._apply_input_mode_ui()
         self.elf_label.configure(text=path)
         self._log(self._tr("selected_elf", path=path))
+        restored = self._restore_session_if_available(path)
+        self._record_session("open")
         self.scan_current_elf()
+        if restored:
+            self._refresh_statistics()
 
     def scan_elf_files_in_directory(self) -> None:
-        directory = filedialog.askdirectory(title=self._tr("select_scan_dir"))
+        options = {"title": self._tr("select_scan_dir")}
+        last_dir = self._last_elf_directory()
+        if last_dir:
+            options["initialdir"] = last_dir
+        directory = filedialog.askdirectory(**options)
         if not directory:
             return
         cancel_event = self._start_progress(self._tr("scanning_dir"))
@@ -1501,6 +1699,7 @@ class BehaviourAlgebraElfGui(tk.Tk):
             self._populate_scan_result(result)
             self._stop_progress(self._tr("elf_scan_completed"))
             self._log(self._tr("elf_scan_completed"))
+            self._record_session("scan")
         def worker() -> None:
             try:
                 result = scan_elf(self.current_elf_path)
@@ -1582,11 +1781,11 @@ class BehaviourAlgebraElfGui(tk.Tk):
         if not objdump_available():
             messagebox.showerror(self._tr("objdump_title"), self._tr("objdump_msg"))
             return
-        default = str(Path(self.scan_result.elf_path).with_suffix(".combined.asm"))
+        default = self._elf_named_artifact_path(".asm", Path(self.scan_result.elf_path).resolve().parent)
         out_path = filedialog.asksaveasfilename(
             title=self._tr("save_disassembly"),
-            initialfile=Path(default).name,
-            initialdir=str(Path(default).parent),
+            initialfile=default.name,
+            initialdir=str(default.parent),
             defaultextension=".asm",
             filetypes=[(self._tr("assembly_files"), "*.asm"), (self._tr("text_files"), "*.txt"), (self._tr("all_files"), "*")],
         )
@@ -1603,6 +1802,7 @@ class BehaviourAlgebraElfGui(tk.Tk):
             self._refresh_statistics()
             self._stop_progress(self._tr("disassembly_completed"))
             self._log(self._tr("disassembly_completed_path", path=asm_path))
+            self._record_session("disassemble", disasm_path=asm_path)
         def worker() -> None:
             try:
                 self._log(self._tr("starting_disassembly"))
@@ -1624,9 +1824,6 @@ class BehaviourAlgebraElfGui(tk.Tk):
         path = filedialog.askopenfilename(title=self._tr("open_disassembled_title"), filetypes=[(self._tr("assembly_text_files"), "*.asm *.txt *.dump"), (self._tr("all_files"), "*")])
         if not path:
             return
-        self.input_mode = "elf"
-        self.current_system_verilog_path = None
-        self.current_vhdl_path = None
         self._apply_input_mode_ui()
         cancel_event = self._start_progress(self._tr("loading_disassembled"))
         def finish() -> None:
@@ -1638,29 +1835,14 @@ class BehaviourAlgebraElfGui(tk.Tk):
             self._refresh_statistics()
             self._stop_progress(self._tr("disassembled_loaded"))
             self._log(self._tr("loaded_disassembled", path=path))
+            self._record_session("disassemble", disasm_path=path)
         self.after(50, finish)
 
     def translate_current(self) -> None:
-        if self.input_mode == "system_verilog":
-            if not self.current_system_verilog_path:
-                messagebox.showwarning(self._tr("no_system_verilog_title"), self._tr("no_system_verilog_msg"))
-                return
-            source_path = self.current_system_verilog_path
-        elif self.input_mode == "vhdl":
-            if not self.current_vhdl_path:
-                messagebox.showwarning(self._tr("no_vhdl_title"), self._tr("no_vhdl_msg"))
-                return
-            source_path = self.current_vhdl_path
-        elif self.input_mode == "arm_asm":
-            if not self.current_arm_asm_path:
-                messagebox.showwarning(self._tr("no_arm_title"), self._tr("no_arm_msg"))
-                return
-            source_path = self.current_arm_asm_path
-        else:
-            if not self.current_disasm_path:
-                messagebox.showwarning(self._tr("no_disassembly_title"), self._tr("no_disassembly_msg"))
-                return
-            source_path = self.current_disasm_path
+        if not self.current_disasm_path:
+            messagebox.showwarning(self._tr("no_disassembly_title"), self._tr("no_disassembly_msg"))
+            return
+        source_path = self.current_disasm_path
 
         cancel_event = self._start_progress(self._tr("translation_running"))
 
@@ -1670,32 +1852,33 @@ class BehaviourAlgebraElfGui(tk.Tk):
                 self._log(self._tr("translation_cancelled"))
                 return
             self.current_beh_path = beh_path
-            trace_path = str(Path(beh_path).with_suffix(".trace.tsv"))
-            self.current_trace_path = trace_path if Path(trace_path).exists() else None
+            trace_paths = [
+                str(Path(beh_path).with_suffix(".trace.tsv")),
+                str(Path(beh_path).with_suffix(".trace.json")),
+            ]
+            existing_trace_paths = [path for path in trace_paths if Path(path).exists()]
+            self.current_trace_path = existing_trace_paths[0] if existing_trace_paths else None
             self.current_concretization_resolved = None
             self.current_concretization_unresolved = None
+            self.current_guard_actions = []
             self.current_beh_stats = analyse_behaviour_algebra_file(beh_path)
             self._load_text_file(beh_path, self.beh_text)
             self._refresh_statistics()
             self._stop_progress(self._tr("translation_completed"))
             self._log(self._tr("translation_completed_path", path=beh_path))
-            if self.current_trace_path:
-                self._log(self._tr("trace_created", path=self.current_trace_path))
+            for trace_path in existing_trace_paths:
+                self._log(self._tr("trace_created", path=trace_path))
+            self._record_session("translate", beh_path=beh_path, disasm_path=self.current_disasm_path)
 
         def worker() -> None:
             try:
-                if self.input_mode == "system_verilog":
-                    self._log(self._tr("starting_sv_translation"))
-                    beh_path = self._translate_system_verilog_to_behaviour(source_path)
-                elif self.input_mode == "vhdl":
-                    self._log(self._tr("starting_vhdl_translation"))
-                    beh_path = self._translate_vhdl_to_behaviour(source_path)
-                elif self.input_mode == "arm_asm":
-                    self._log(self._tr("starting_arm_translation"))
-                    beh_path = self._translate_arm_assembly_to_behaviour(source_path)
-                else:
-                    self._log(self._tr("starting_beh_translation"))
-                    beh_path = TranslateAlgebraBehaviour(source=source_path, destination=None, type="x86", files={"knowledge_base": default_knowledge_base_path()})
+                self._log(self._tr("starting_beh_translation"))
+                beh_path = TranslateAlgebraBehaviour(
+                    source=source_path,
+                    destination=str(self._elf_named_artifact_path(".beh", Path(source_path).resolve().parent)),
+                    type="x86",
+                    files=self._knowledge_base_files(),
+                )
                 self.after(0, finish_success, beh_path)
             except Exception as exc:
                 self._log(f"{self._tr('translation_failed')}: {exc}")
@@ -1722,6 +1905,8 @@ class BehaviourAlgebraElfGui(tk.Tk):
                 return
             self._stop_progress(self._tr("stack_map_completed"))
             self._log(self._tr("stack_map_completed_path", path=result.output_path))
+            self.current_stack_map_path = result.output_path
+            self._record_session("stack_map", stack_map_path=result.output_path, disasm_path=self.current_disasm_path)
             self._show_stack_map_dialog(result)
 
         def worker() -> None:
@@ -1787,6 +1972,28 @@ class BehaviourAlgebraElfGui(tk.Tk):
         ttk.Label(button_frame, text=result.output_path, anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Button(button_frame, text=self._tr("close"), command=dialog.destroy).pack(side=tk.RIGHT)
 
+    def _show_stack_map_file_dialog(self, path: str) -> None:
+        dialog = tk.Toplevel(self)
+        dialog.title(self._tr("stack_map_title"))
+        dialog.transient(self)
+        dialog.geometry("1100x720")
+        dialog.minsize(760, 420)
+
+        frame = ttk.LabelFrame(dialog, text=self._tr("stack_map_preview"), padding=6)
+        frame.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        preview = ScrolledText(frame, wrap=tk.NONE, undo=False)
+        preview.pack(fill=tk.BOTH, expand=True)
+        try:
+            preview.insert(tk.END, Path(path).read_text(encoding="utf-8", errors="replace"))
+        except OSError as exc:
+            preview.insert(tk.END, str(exc))
+        preview.configure(state=tk.DISABLED)
+
+        button_frame = ttk.Frame(dialog, padding=(8, 0, 8, 8))
+        button_frame.pack(fill=tk.X)
+        ttk.Label(button_frame, text=path, anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(button_frame, text=self._tr("close"), command=dialog.destroy).pack(side=tk.RIGHT)
+
     def _ensure_behaviour_text_loaded(self) -> str | None:
         current = self.beh_text.get("1.0", tk.END)
         if not current.strip():
@@ -1809,6 +2016,7 @@ class BehaviourAlgebraElfGui(tk.Tk):
             self._refresh_statistics()
             self._stop_progress(self._tr("remove_completed"))
             self._log(self._tr("remove_completed_stats", removed=result.removed_count, remaining=result.remaining_equations))
+            self._record_session("translate", beh_path=out_path, disasm_path=self.current_disasm_path)
         def finish_text(result) -> None:
             if self._is_cancelled(cancel_event):
                 self._stop_progress(self._tr("remove_cancelled"))
@@ -1851,6 +2059,7 @@ class BehaviourAlgebraElfGui(tk.Tk):
             self._refresh_statistics()
             self._stop_progress(self._tr("reduce_completed"))
             self._log(self._tr("reduce_completed_stats", merged=result.merged_count, remaining=result.remaining_equations))
+            self._record_session("translate", beh_path=out_path, disasm_path=self.current_disasm_path)
         def finish_text(result) -> None:
             if self._is_cancelled(cancel_event):
                 self._stop_progress(self._tr("reduce_cancelled"))
@@ -1919,11 +2128,13 @@ class BehaviourAlgebraElfGui(tk.Tk):
             self.current_beh_stats = analyse_behaviour_algebra_file(out_path)
             self.current_concretization_resolved = result.resolved_count
             self.current_concretization_unresolved = result.unresolved_count
+            self.current_guard_actions = list(result.guard_actions)
             self._refresh_statistics()
             self._stop_progress(self._tr("concretize_completed"))
             self._log(self._tr("concretize_completed_file", resolved=result.resolved_count, unresolved=result.unresolved_count, path=out_path))
             if result.report_path:
                 self._log(self._tr("concretization_report", path=result.report_path))
+            self._record_session("translate", beh_path=out_path, disasm_path=self.current_disasm_path)
         def finish_text(result) -> None:
             if self._is_cancelled(cancel_event):
                 self._stop_progress(self._tr("concretize_cancelled"))
@@ -1936,6 +2147,7 @@ class BehaviourAlgebraElfGui(tk.Tk):
             temp_path.unlink(missing_ok=True)
             self.current_concretization_resolved = result.resolved_count
             self.current_concretization_unresolved = result.unresolved_count
+            self.current_guard_actions = list(result.guard_actions)
             self._refresh_statistics()
             self._stop_progress(self._tr("concretize_completed"))
             self._log(self._tr("concretize_completed_text", resolved=result.resolved_count, unresolved=result.unresolved_count))
@@ -1943,7 +2155,22 @@ class BehaviourAlgebraElfGui(tk.Tk):
             try:
                 elf_info = build_concretizer_elf_info(self.scan_result)
                 if self.current_beh_path and Path(self.current_beh_path).exists():
-                    out_path, result = concretize_undetermined_control_flow_from_file(self.current_beh_path, self.current_disasm_path, elf_info=elf_info)
+                    out_path, result = concretize_undetermined_control_flow_from_file(
+                        self.current_beh_path,
+                        self.current_disasm_path,
+                        elf_info=elf_info,
+                        generate_report=bool(self.var_generate_concretization_report.get()),
+                    )
+                    act_path = Path(out_path).with_suffix(".act")
+                    if act_path.exists():
+                        action_text = act_path.read_text(encoding="utf-8", errors="replace")
+                    else:
+                        kb_path = self._active_knowledge_base_path()
+                        if kb_path:
+                            action_text = build_actions_project_text(parse_knowledge_base(kb_path))
+                        else:
+                            action_text = "// Behaviour Algebra actions\n"
+                    act_path.write_text(update_guard_actions_project_text(action_text, result.guard_actions), encoding="utf-8")
                     self.after(0, finish_file, out_path, result)
                 else:
                     result = concretize_undetermined_control_flow_from_text(current, self.current_disasm_path, elf_info=elf_info)
@@ -1974,4 +2201,10 @@ class BehaviourAlgebraElfGui(tk.Tk):
 
 def main() -> None:
     app = BehaviourAlgebraElfGui()
-    app.mainloop()
+    try:
+        app.mainloop()
+    except KeyboardInterrupt:
+        try:
+            app.destroy()
+        except tk.TclError:
+            pass
