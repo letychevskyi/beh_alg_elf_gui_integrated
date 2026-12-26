@@ -1,0 +1,117 @@
+{
+  "steps": [
+    {
+      "action": "stackInit(0x7ffffffff000)",
+      "mem_changes": {
+        "Mem(450)": 240,
+        "Mem(451)": 255,
+        "Mem(452)": 255,
+        "Mem(453)": 255,
+        "Mem(454)": 127,
+        "Mem(1040)": 2,
+        "Mem(1041)": 2
+      }
+    },
+    {
+      "action": "rip(0x401000)",
+      "mem_changes": {
+        "Mem(1033)": 16,
+        "Mem(1034)": 64
+      }
+    },
+    {
+      "action": "constant(0x00001234)",
+      "mem_changes": {
+        "Mem(13440)": 52,
+        "Mem(13441)": 18
+      }
+    },
+    {
+      "action": "mov(4,1,13440,1)",
+      "mem_changes": {
+        "Mem(1)": 52,
+        "Mem(2)": 18
+      }
+    },
+    {
+      "action": "rip(0x401010)",
+      "mem_changes": {
+        "Mem(1032)": 16
+      }
+    },
+    {
+      "action": "mov(4,0x12000,1,0)",
+      "mem_changes": {
+        "Mem(73728)": 52,
+        "Mem(73729)": 18
+      }
+    },
+    {
+      "action": "rip(0x401020)",
+      "mem_changes": {
+        "Mem(1032)": 32
+      }
+    },
+    {
+      "action": "movdir(4,0x1203c,1)",
+      "mem_changes": {
+        "Mem(73788)": 52,
+        "Mem(73789)": 18
+      }
+    },
+    {
+      "action": "rip(0x401030)",
+      "mem_changes": {
+        "Mem(1032)": 48
+      }
+    },
+    {
+      "action": "constant(0x0000000000003000)",
+      "mem_changes": {
+        "Mem(13440)": 0,
+        "Mem(13441)": 48
+      }
+    },
+    {
+      "action": "mov(8,321,13440,0)",
+      "mem_changes": {
+        "Mem(322)": 48
+      }
+    },
+    {
+      "action": "rip(0x401040)",
+      "mem_changes": {
+        "Mem(1032)": 64
+      }
+    },
+    {
+      "action": "movdir(64,progidx(Q(321)),0x12000)",
+      "mem_changes": {
+        "Mem(77824)": 52,
+        "Mem(77825)": 18,
+        "Mem(77884)": 52,
+        "Mem(77885)": 18
+      }
+    },
+    {
+      "action": "rip(0x401050)",
+      "mem_changes": {
+        "Mem(1032)": 80
+      }
+    },
+    {
+      "action": "addr(add(Q(321),0x000000000000003c))",
+      "mem_changes": {
+        "Mem(13448)": 60,
+        "Mem(13449)": 48
+      }
+    },
+    {
+      "action": "mov(4,65,P,1)",
+      "mem_changes": {
+        "Mem(65)": 52,
+        "Mem(66)": 18
+      }
+    }
+  ]
+}

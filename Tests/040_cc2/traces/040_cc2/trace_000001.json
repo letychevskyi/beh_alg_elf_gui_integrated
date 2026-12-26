@@ -1,0 +1,145 @@
+{
+  "steps": [
+    {
+      "action": "stackInit(0x7ffffffff000)",
+      "mem_changes": {
+        "Mem(450)": 240,
+        "Mem(451)": 255,
+        "Mem(452)": 255,
+        "Mem(453)": 255,
+        "Mem(454)": 127,
+        "Mem(1040)": 2,
+        "Mem(1041)": 2
+      }
+    },
+    {
+      "action": "rip(0x401000)",
+      "mem_changes": {
+        "Mem(1033)": 16,
+        "Mem(1034)": 64
+      }
+    },
+    {
+      "action": "constant(0x00001234)",
+      "mem_changes": {
+        "Mem(13440)": 52,
+        "Mem(13441)": 18
+      }
+    },
+    {
+      "action": "mov(4,1,13440,1)",
+      "mem_changes": {
+        "Mem(1)": 52,
+        "Mem(2)": 18
+      }
+    },
+    {
+      "action": "rip(0x401010)",
+      "mem_changes": {
+        "Mem(1032)": 16
+      }
+    },
+    {
+      "action": "!ce",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401020)",
+      "mem_changes": {
+        "Mem(1032)": 32
+      }
+    },
+    {
+      "action": "!ce",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401030)",
+      "mem_changes": {
+        "Mem(1032)": 48
+      }
+    },
+    {
+      "action": "cne",
+      "mem_changes": {}
+    },
+    {
+      "action": "mov(8,641,1,0)",
+      "mem_changes": {
+        "Mem(641)": 52,
+        "Mem(642)": 18
+      }
+    },
+    {
+      "action": "rip(0x401040)",
+      "mem_changes": {
+        "Mem(1032)": 64
+      }
+    },
+    {
+      "action": "cne",
+      "mem_changes": {}
+    },
+    {
+      "action": "mov(8,705,1,0)",
+      "mem_changes": {
+        "Mem(705)": 52,
+        "Mem(706)": 18
+      }
+    },
+    {
+      "action": "rip(0x401050)",
+      "mem_changes": {
+        "Mem(1032)": 80
+      }
+    },
+    {
+      "action": "!cbe",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401060)",
+      "mem_changes": {
+        "Mem(1032)": 96
+      }
+    },
+    {
+      "action": "!cbe",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401070)",
+      "mem_changes": {
+        "Mem(1032)": 112
+      }
+    },
+    {
+      "action": "ca",
+      "mem_changes": {}
+    },
+    {
+      "action": "mov(8,897,1,0)",
+      "mem_changes": {
+        "Mem(897)": 52,
+        "Mem(898)": 18
+      }
+    },
+    {
+      "action": "rip(0x401080)",
+      "mem_changes": {
+        "Mem(1032)": 128
+      }
+    },
+    {
+      "action": "ca",
+      "mem_changes": {}
+    },
+    {
+      "action": "mov(8,961,1,0)",
+      "mem_changes": {
+        "Mem(961)": 52,
+        "Mem(962)": 18
+      }
+    }
+  ]
+}

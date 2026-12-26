@@ -1,0 +1,228 @@
+{
+  "trace_id": "47fe5e5de67b40f598d58b639a4163c3",
+  "actions": [
+    "constant(0x12345678)",
+    "mov(4,1,13440,1)",
+    "mov(8,73728,1,0)",
+    "mov(2,129,73728,0)"
+  ],
+  "source_actions": [
+    "constant(0x12345678)",
+    "mov(4,1,13440,1)",
+    "mov(8,73728,1,0)",
+    "mov(2,129,73728,0)"
+  ],
+  "steps": [
+    {
+      "action_node_id": "graph:B0:node:1",
+      "behavior_id": "graph:B0",
+      "visit_id": 1,
+      "container_id": "graph:B0",
+      "branch_id": "graph:B0:branch:1",
+      "container_path": {
+        "parent": null,
+        "item": "graph:B0@1",
+        "depth": 1
+      },
+      "component_id": null,
+      "name": "constant",
+      "negated": false,
+      "source_action": "constant(0x12345678)",
+      "resolved_action": "constant(0x12345678)",
+      "source_args": [
+        "0x12345678"
+      ],
+      "resolved_args": [
+        "0x12345678"
+      ],
+      "action_formals": [
+        "v"
+      ],
+      "bindings": {},
+      "evaluation_mode": "BIT_VECTOR",
+      "action_bindings": {
+        "v": "0x12345678"
+      },
+      "mem_changes": {
+        "Mem(13440)": 120,
+        "Mem(13441)": 86,
+        "Mem(13442)": 52,
+        "Mem(13443)": 18
+      }
+    },
+    {
+      "action_node_id": "graph:B0:node:2",
+      "behavior_id": "graph:B0",
+      "visit_id": 1,
+      "container_id": "graph:B0",
+      "branch_id": "graph:B0:branch:1",
+      "container_path": {
+        "parent": null,
+        "item": "graph:B0@1",
+        "depth": 1
+      },
+      "component_id": null,
+      "name": "mov",
+      "negated": false,
+      "source_action": "mov(4,1,13440,1)",
+      "resolved_action": "mov(4,1,13440,1)",
+      "source_args": [
+        "4",
+        "1",
+        "13440",
+        "1"
+      ],
+      "resolved_args": [
+        "4",
+        "1",
+        "13440",
+        "1"
+      ],
+      "action_formals": [
+        "n",
+        "d",
+        "s",
+        "z"
+      ],
+      "bindings": {},
+      "evaluation_mode": "BIT_VECTOR",
+      "action_bindings": {
+        "n": "4",
+        "d": "1",
+        "s": "13440",
+        "z": "1"
+      },
+      "mem_changes": {
+        "Mem(1)": 120,
+        "Mem(2)": 86,
+        "Mem(3)": 52,
+        "Mem(4)": 18,
+        "Mem(5)": 0,
+        "Mem(6)": 0,
+        "Mem(7)": 0,
+        "Mem(8)": 0
+      }
+    },
+    {
+      "action_node_id": "graph:B0:node:3",
+      "behavior_id": "graph:B0",
+      "visit_id": 1,
+      "container_id": "graph:B0",
+      "branch_id": "graph:B0:branch:1",
+      "container_path": {
+        "parent": null,
+        "item": "graph:B0@1",
+        "depth": 1
+      },
+      "component_id": null,
+      "name": "mov",
+      "negated": false,
+      "source_action": "mov(8,73728,1,0)",
+      "resolved_action": "mov(8,73728,1,0)",
+      "source_args": [
+        "8",
+        "73728",
+        "1",
+        "0"
+      ],
+      "resolved_args": [
+        "8",
+        "73728",
+        "1",
+        "0"
+      ],
+      "action_formals": [
+        "n",
+        "d",
+        "s",
+        "z"
+      ],
+      "bindings": {},
+      "evaluation_mode": "BIT_VECTOR",
+      "action_bindings": {
+        "n": "8",
+        "d": "73728",
+        "s": "1",
+        "z": "0"
+      },
+      "mem_changes": {
+        "Mem(73728)": 120,
+        "Mem(73729)": 86,
+        "Mem(73730)": 52,
+        "Mem(73731)": 18,
+        "Mem(73732)": 0,
+        "Mem(73733)": 0,
+        "Mem(73734)": 0,
+        "Mem(73735)": 0
+      }
+    },
+    {
+      "action_node_id": "graph:B0:node:4",
+      "behavior_id": "graph:B0",
+      "visit_id": 1,
+      "container_id": "graph:B0",
+      "branch_id": "graph:B0:branch:1",
+      "container_path": {
+        "parent": null,
+        "item": "graph:B0@1",
+        "depth": 1
+      },
+      "component_id": null,
+      "name": "mov",
+      "negated": false,
+      "source_action": "mov(2,129,73728,0)",
+      "resolved_action": "mov(2,129,73728,0)",
+      "source_args": [
+        "2",
+        "129",
+        "73728",
+        "0"
+      ],
+      "resolved_args": [
+        "2",
+        "129",
+        "73728",
+        "0"
+      ],
+      "action_formals": [
+        "n",
+        "d",
+        "s",
+        "z"
+      ],
+      "bindings": {},
+      "evaluation_mode": "BIT_VECTOR",
+      "action_bindings": {
+        "n": "2",
+        "d": "129",
+        "s": "73728",
+        "z": "0"
+      },
+      "mem_changes": {
+        "Mem(129)": 120,
+        "Mem(130)": 86
+      }
+    }
+  ],
+  "behavior_visits": [
+    {
+      "name": "B0",
+      "behavior_id": "graph:B0",
+      "visit_id": 1,
+      "container_path": {
+        "parent": null,
+        "item": "graph:B0@1",
+        "depth": 1
+      },
+      "call_node_id": null,
+      "component_id": null,
+      "formal_args": [],
+      "source_args": [],
+      "resolved_args": [],
+      "bindings": {}
+    }
+  ],
+  "status": "COMPLETED",
+  "reason": "DELTA",
+  "direction": "FORWARD"
+}

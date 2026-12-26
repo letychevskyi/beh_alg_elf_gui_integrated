@@ -1,0 +1,7 @@
+{
+  "xmm1": "0xffffffff00000000ffffffff",
+  "xmm2": "0xff00000000000000ff",
+  "xmm3": "0xff",
+  "xmm4": "0xff",
+  "0x2000:4": "0x120056ff"
+}

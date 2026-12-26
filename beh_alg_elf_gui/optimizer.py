@@ -19,17 +19,10 @@ CONTROL_FLOW_MARKERS = (
     "jmpCond(",
     "!jmpCond(",
     "UndetBeh(",
+    "UNDET(",
     "Undefined",
     "ReturnToLastCall(",
 )
-
-
-@dataclass(frozen=True)
-class RemoveUnreachableResult:
-    text: str
-    removed_count: int
-    iterations: int
-    remaining_equations: int
 
 
 @dataclass(frozen=True)
@@ -234,94 +227,6 @@ def _rhs_reference_counts(equations: List[_Equation]) -> Dict[str, int]:
     return counts
 
 
-def _remove_unreferenced_lhs_once(lines: List[str]) -> Tuple[List[str], int]:
-    """
-    Remove equations whose LHS behaviour is not referenced in any RHS.
-
-    B0 is treated as the root entry behaviour and is always kept.
-
-    This follows the requested rule with the project entry-root exception:
-      - find behaviours on the left side of equations;
-      - find behaviours occurring on right sides;
-      - remove equations whose LHS does not occur on any RHS;
-      - repeat outside this function until fixed point.
-    """
-    equations: List[Tuple[int, str, str]] = []
-    rhs_references: set[str] = set()
-
-    for idx, line in enumerate(lines):
-        lhs, rhs = _split_equation_line(line)
-        if lhs is None:
-            continue
-        equations.append((idx, lhs, rhs))
-        rhs_references.update(BEHAVIOUR_PATTERN.findall(rhs))
-
-    indexes_to_remove = {idx for idx, lhs, _rhs in equations if lhs not in rhs_references and lhs.lower() != "b0"}
-    if not indexes_to_remove:
-        return lines, 0
-
-    new_lines = [line for idx, line in enumerate(lines) if idx not in indexes_to_remove]
-    return new_lines, len(indexes_to_remove)
-
-
-def remove_unreachable_code_from_text(text: str) -> RemoveUnreachableResult:
-    """
-    Iteratively remove unreachable Behaviour Algebra equations.
-
-    IMPORTANT: The implementation follows the project requirement exactly:
-    any behaviour that appears on the left-hand side but does not appear on any
-    right-hand side is removed. The process is repeated until no more equations
-    can be removed.
-    """
-    keep_newline = text.endswith("\n")
-    lines = text.splitlines()
-
-    total_removed = 0
-    iterations = 0
-
-    while True:
-        lines, removed = _remove_unreferenced_lhs_once(lines)
-        if removed == 0:
-            break
-        total_removed += removed
-        iterations += 1
-
-    remaining = sum(1 for line in lines if EQUATION_PATTERN.match(line))
-    result_text = "\n".join(lines)
-    if keep_newline and result_text:
-        result_text += "\n"
-
-    return RemoveUnreachableResult(
-        text=result_text,
-        removed_count=total_removed,
-        iterations=iterations,
-        remaining_equations=remaining,
-    )
-
-
-def remove_unreachable_code_from_file(path: str, output_path: str | None = None) -> Tuple[str, RemoveUnreachableResult]:
-    """
-    Remove unreachable equations from a .beh file.
-
-    If output_path is not provided, overwrites the same .beh file.
-    Returns (written_file_path, result).
-    """
-    source = Path(path).resolve()
-    if not source.exists():
-        raise FileNotFoundError(str(source))
-
-    text = source.read_text(encoding="utf-8", errors="replace")
-    result = remove_unreachable_code_from_text(text)
-
-    if output_path is None:
-        output = source
-    else:
-        output = Path(output_path).resolve()
-
-    output.write_text(result.text, encoding="utf-8")
-    return str(output), result
-
-
 def _reduce_linear_zone_once(lines: List[str]) -> Tuple[List[str], int]:
     """
     Merge one pass of adjacent/linear non-control-flow behaviours.
@@ -440,12 +345,3 @@ def reduce_linear_zone_from_file(path: str, output_path: str | None = None) -> T
 
     output.write_text(result.text, encoding="utf-8")
     return str(output), result
-
-
-# Mock function for the future optimisation step.
-def concretize_undetermined_control_flow_mock(text: str) -> str:
-    return (
-        "// Concretize Undetermined Control Flow: MOCK IMPLEMENTATION\n"
-        "// Future implementation will resolve UndetBeh(...) targets where possible.\n\n"
-        + text
-    )

@@ -1,0 +1,20 @@
+// Behaviour Algebra translation
+// Explicit RIP semantics: rip(X) sets current RIP to X.
+// Stack model: only return RIP values are pushed/popped.
+// Source: /home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/039_cc1/039_cc1.asm
+// Translation type: x86
+// Process entry point: 0x401000
+// Synthetic stack top: 0x7ffffffff000
+// Instructions translated: 9
+// Direct call sites analysed: 0
+
+B0 = stackInit(0x7ffffffff000).rip(0x401000).B401000,
+B401000 = constant(0x00001234).mov(4,1,X86_IMMEDIATE_BASE,1).rip(0x401010).B401010,
+B401010 = co.mov(8,513,1,0).rip(0x401020).B401020 + !co.rip(0x401020).B401020,
+B401020 = cno.mov(8,577,1,0).rip(0x401030).B401030 + !cno.rip(0x401030).B401030,
+B401030 = cb.mov(8,641,1,0).rip(0x401040).B401040 + !cb.rip(0x401040).B401040,
+B401040 = cb.mov(8,705,1,0).rip(0x401050).B401050 + !cb.rip(0x401050).B401050,
+B401050 = cb.mov(8,769,1,0).rip(0x401060).B401060 + !cb.rip(0x401060).B401060,
+B401060 = cae.mov(8,833,1,0).rip(0x401070).B401070 + !cae.rip(0x401070).B401070,
+B401070 = cae.mov(8,897,1,0).rip(0x401080).B401080 + !cae.rip(0x401080).B401080,
+B401080 = cae.mov(8,961,1,0).Delta + !cae.Delta,

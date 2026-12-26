@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import List, Optional, Sequence, Set, Dict
 
-from .instruction_trace import write_instruction_trace
+from .memory_map import DEFAULT_STACK_TOP
+from .mov_family import translate_mov_family, string_size
 from .x86_kb_translator import (
     default_knowledge_base_path,
     format_memory_operands_as_parameters,
@@ -13,22 +14,15 @@ from .x86_kb_translator import (
     IGNORED_SEGMENT_REGISTERS,
     is_knowledge_base_behaviour,
     strip_ignored_segment_references,
-    translate_mov_add_instruction,
-    memory_operand_parameters,
+    action_operands,
+    translate_mov,
+    transfer_operands,
+    memory_index,
+    parse_operand,
+    parse_int_literal,
+    split_operands,
 )
 
-
-CONDITIONAL_JUMPS = {
-    "ja", "jae", "jb", "jbe", "jg", "jge", "jl", "jle", "je", "jne",
-    "jo", "jno", "js", "jns", "jp", "jnp", "jcxz", "jecxz", "jrcxz",
-    # common aliases produced by objdump
-    "jz", "jnz", "jc", "jnc", "jnae", "jnb", "jna", "jnbe", "jnge", "jnl",
-    "jng", "jnle", "jpe", "jpo",
-}
-
-OTHER_CONTROL_FLOW = {
-    "sysenter", "sysexit",
-}
 
 LOOP_INSTRUCTIONS = {"loop", "loope", "loopz", "loopne", "loopnz"}
 REP_PREFIXES = {"rep", "repe", "repz", "repne", "repnz"}
@@ -49,6 +43,14 @@ class Instruction:
     operands: str
     raw: str
     prefixes: tuple[str, ...] = ()
+    encoding: bytes = b""
+
+    @property
+    def encoding_prefixes(self) -> bytes:
+        for i, byte in enumerate(self.encoding):
+            if byte not in (0xf0, 0xf2, 0xf3, 0x66, 0x67, 0x26, 0x2e, 0x36, 0x3e, 0x64, 0x65) and not 0x40 <= byte <= 0x4f:
+                return self.encoding[:i]
+        return self.encoding
 
 
 @dataclass(frozen=True)
@@ -145,7 +147,7 @@ def parse_stack_top_from_disassembly_file(path: str) -> Optional[str]:
 
 
 def _is_direct_address(operand: str) -> Optional[str]:
-    op = operand.strip()
+    op = operand.strip().lower()
     op = op.split("<", 1)[0].strip()
     op = op.split("#", 1)[0].strip()
     if op.startswith("*") or "[" in op or "]" in op or "(" in op or ")" in op:
@@ -169,7 +171,7 @@ def _split_instruction_prefixes(parts: list[str]) -> tuple[tuple[str, ...], list
         if token in IGNORED_SEGMENT_REGISTERS:
             parts.pop(0)
             continue
-        if token in INSTRUCTION_PREFIX_TOKENS:
+        if token in INSTRUCTION_PREFIX_TOKENS or token in ("fs", "gs"):
             prefixes.append(token)
             parts.pop(0)
             continue
@@ -188,30 +190,41 @@ def parse_disassembly_line(line: str) -> Optional[Instruction]:
         return None
     address, rest = m.groups()
     parts = rest.strip().split()
+    encoding = bytearray()
     while parts and re.fullmatch(r"[0-9a-fA-F]{2}", parts[0]):
-        parts.pop(0)
+        encoding.append(int(parts.pop(0), 16))
     prefixes, parts = _split_instruction_prefixes(parts)
     if not parts:
         return None
     mnemonic = parts[0].lower()
     operands = " ".join(parts[1:]).strip()
-    operands = operands.split("#", 1)[0].strip()
-    return Instruction(address="0x" + _norm_addr(address), mnemonic=mnemonic, operands=operands, raw=line, prefixes=prefixes)
+    operands = re.split(r"[#;]", operands, maxsplit=1)[0].strip()
+    return Instruction(address="0x" + _norm_addr(address), mnemonic=mnemonic, operands=operands, raw=line, prefixes=prefixes, encoding=bytes(encoding))
 
 
 def parse_disassembly_file(path: str) -> List[Instruction]:
-    instructions: List[Instruction] = []
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            inst = parse_disassembly_line(line)
-            if inst:
-                instructions.append(inst)
-    return instructions
+    return parse_disassembly_text(Path(path).read_text(encoding="utf-8", errors="replace"))
 
 
 def parse_disassembly_text(text: str) -> List[Instruction]:
-    """Parse instructions from disassembly text without performing I/O."""
-    return [inst for line in text.splitlines() if (inst := parse_disassembly_line(line))]
+    instructions = []
+    for line in text.splitlines():
+        inst = parse_disassembly_line(line)
+        if inst:
+            instructions.append(inst)
+        elif instructions and ":" in line:
+            # Older objdump files wrap long instructions onto byte-only lines.
+            extra = re.fullmatch(r"\s*([0-9a-fA-F]+):((?:\s+[0-9a-fA-F]{2})+)\s*", line)
+            last = instructions[-1]
+            if extra and last.encoding and int(extra[1], 16) == int(last.address, 16) + len(last.encoding):
+                instructions[-1] = replace(last, encoding=last.encoding + bytes.fromhex(extra[2]))
+    return instructions
+
+
+def _next_address(inst: Instruction, following: Instruction | None) -> str | None:
+    if inst.encoding:
+        return hex((int(inst.address, 16) + len(inst.encoding)) % (1 << 64))
+    return following.address if following else None
 
 
 def _parse_disassembly_header(text: str, patterns: Sequence[re.Pattern[str]]) -> Optional[str]:
@@ -243,14 +256,15 @@ def build_translation_context(instructions: Sequence[Instruction]) -> Translatio
             continue
         target = _is_direct_address(inst.operands)
         next_inst = instructions[idx + 1] if idx + 1 < len(instructions) else None
-        if not target or not next_inst:
+        return_addr = _next_address(inst, next_inst)
+        if not target or not return_addr:
             continue
         target_i = _addr_int(target)
         if target_i is None:
             continue
-        call_sites.append(CallSite(inst.address, target, next_inst.address))
+        call_sites.append(CallSite(inst.address, target, return_addr))
         call_targets.add(target_i)
-        returns_by_target.setdefault(target_i, []).append(_beh(next_inst.address))
+        returns_by_target.setdefault(target_i, []).append(_beh(return_addr))
     return TranslationContext(call_sites, call_targets, returns_by_target)
 
 
@@ -276,235 +290,249 @@ def _instruction_action(mnemonic: str, operands: str, prefixes: Sequence[str] = 
     return f"{mnemonic}({parameters})" if parameters else f"{mnemonic}()"
 
 
-def _format_memory_expression_for_m(expr: str) -> str:
-    text = expr.strip()
-    if text.startswith("[") and text.endswith("]"):
-        text = text[1:-1].strip()
-    text = re.sub(r"\s+", "", text)
-    text = text.replace("+", " + ")
-    text = re.sub(r"(?<!^)-", " - ", text)
-    return re.sub(r"\s+", " ", text).strip()
+_CONDITIONS = {
+    alias: "c" + group.split()[0]
+    for group in ("o", "no", "b c nae", "ae nb nc", "e z", "ne nz", "be na",
+                  "a nbe", "s", "ns", "p pe", "np po", "l nge", "ge nl", "le ng", "g nle")
+    for alias in group.split()
+}
+_COUNTER = {"jcxz": "zero16", "jecxz": "zero32", "jrcxz": "zero64"}
+CONDITIONAL_JUMPS = {"j" + suffix for suffix in _CONDITIONS} | _COUNTER.keys()
+_REPEAT = {"loop": "nz", "rep": "nz", "loope": "again_e", "loopz": "again_e",
+           "repe": "again_e", "repz": "again_e", "loopne": "again_ne",
+           "loopnz": "again_ne", "repne": "again_ne", "repnz": "again_ne"}
+_SYSTEM = {
+    "sysenter": "sysenter_enter", "hlt": "halt.wait_event", "rsm": "restore_smm",
+    "uiret": "restore_user_interrupt", "vmcall": "hypercall", "vmmcall": "hypercall",
+    "enclu": "enclave_leaf(eax)", "encls": "enclave_leaf(eax)", "getsec": "secure_leaf(eax)",
+}
 
 
-def _format_memory_expression_compact(expr: str) -> str:
-    text = expr.strip()
-    if text.startswith("[") and text.endswith("]"):
-        text = text[1:-1].strip()
-    return re.sub(r"\s+", "", text)
+def _go(address: str | None) -> str:
+    return f"rip({address}).{_beh(address)}" if address else "Delta"
 
 
-def _undet_operand(operand: str) -> str:
-    memory_params = memory_operand_parameters(operand)
-    if not memory_params:
-        return operand
-    expr, byte_count = memory_params
-    return f"M({_format_memory_expression_for_m(expr)}), {byte_count}"
+def _choice(condition: str, yes: str, no: str, prefix: str = "") -> str:
+    branches = f"{condition}.{yes} + !{condition}.{no}"
+    return f"{prefix}({branches})" if prefix else branches
 
 
-def _rip_operand(operand: str) -> str:
-    memory_params = memory_operand_parameters(operand)
-    if not memory_params:
-        return operand
-    expr, byte_count = memory_params
-    return f"getMem({_format_memory_expression_compact(expr)},{byte_count})"
-
-
-def _format_builtin_behaviour_sequence(sequence: str, continuation: str) -> str:
-    """Compose built-in behaviour calls without reading an external knowledge base."""
-    components = [component.strip() for component in sequence.split(";") if component.strip()]
-    if not components:
-        return continuation
-    result = components[0]
-    for component in components[1:]:
-        result += f";({component})"
-    return result + (f";{continuation}" if continuation == "Delta" else f";({continuation})")
-
-
-def _kernel_round_trip(entry: str, next_behaviour: str | None) -> str:
-    return f"{entry};({next_behaviour})" if next_behaviour else f"{entry};Delta"
-
-
-def _loop_behaviour_name(inst: Instruction) -> str:
-    return f"{_beh(inst.address)}_{inst.mnemonic.upper()}"
-
-
-def _loop_body_name(inst: Instruction) -> str:
-    return f"BODY_{inst.mnemonic.upper()}_{_beh(inst.address)}"
-
-
-def _rep_prefix(inst: Instruction) -> str | None:
-    return next((prefix for prefix in inst.prefixes if prefix in REP_PREFIXES), None)
-
-
-def _rep_behaviour_name(inst: Instruction, prefix: str) -> str:
-    return f"{_beh(inst.address)}_{prefix.upper()}"
-
-
-def _rep_body_name(inst: Instruction, prefix: str) -> str:
-    return f"BODY_{prefix.upper()}_{_beh(inst.address)}"
-
-
-def _equation_rhs(equation: str) -> str:
-    rhs = equation.partition("=")[2].split("//", 1)[0].strip()
-    return rhs[:-1].rstrip() if rhs.endswith(",") else rhs
-
-
-def _translate_loop_equations(
-    inst: Instruction,
-    next_inst: Instruction | None,
-    instructions: Sequence[Instruction],
-    context: TranslationContext,
-    *,
-    use_knowledge_base: bool,
-    knowledge_base_path: str | None,
-) -> list[str]:
-    loop_name = _loop_behaviour_name(inst)
-    body_name = _loop_body_name(inst)
-    guard = f"{inst.mnemonic}_{_beh(inst.address)}_start"
-    fallthrough = f"rip({next_inst.address}).{_beh(next_inst.address)}" if next_inst else "Delta"
-    target = _is_direct_address(inst.operands)
-    if not target:
-        return [f"{loop_name} = {guard}.UndetBeh({_undet_operand(inst.operands)}) + !{guard}.{fallthrough},"]
-
-    by_address = {_norm_addr(candidate.address): (idx, candidate) for idx, candidate in enumerate(instructions)}
-    target_entry = by_address.get(_norm_addr(target))
-    if target_entry is None:
-        body_rhs = f"rip({target}).{_beh(target)}"
+def _conditional_data(mn: str, operands: str, addr: str | None, tail: str) -> str | None:
+    if mn.startswith("fcmov"):
+        suffix = mn[5:]
+        condition = {"u": "cp", "nu": "cnp"}.get(suffix, _CONDITIONS.get(suffix))
+        match = re.fullmatch(r"(?:st(?:\(0\))?,\s*)?st\(([0-7])\)", operands.lower())
+        if not match or suffix not in ("b", "nb", "e", "ne", "be", "nbe", "u", "nu"):
+            raise ValueError("invalid FCMOV")
+        return _choice(condition, f"fcopy({match[1]}).{tail}", tail)
+    for family in ("set", "cmov", "cfcmov", "ccmp", "ctest"):
+        if mn.startswith(family) and mn[len(family):] in _CONDITIONS:
+            condition = _CONDITIONS[mn[len(family):]]
+            break
     else:
-        target_index, target_inst = target_entry
-        if target_inst.mnemonic in LOOP_INSTRUCTIONS:
-            body_rhs = f"rip({target}).{_loop_behaviour_name(target_inst)}"
+        return None
+    if family in ("ccmp", "ctest"):
+        prefix, args = action_operands(operands, addr)
+        return _choice(condition, f"{prefix}calc_flags({family},{args}).{tail}", f"default_flags({args}).{tail}")
+    if family == "set":
+        dst = parse_operand(operands)
+        if dst.kind == "mem" and dst.mem_bytes in (None, 1):
+            prefix, d = memory_index(dst, addr)
+        elif dst.bytes == 1:
+            prefix, d = "", str(dst.reg_index)
         else:
-            target_next = instructions[target_index + 1] if target_index + 1 < len(instructions) else None
-            body_rhs = _equation_rhs(translate_instruction(
-                target_inst,
-                target_next,
-                context,
-                use_knowledge_base=use_knowledge_base,
-                knowledge_base_path=knowledge_base_path,
-            ))
-    return [
-        f"{loop_name} = {guard}.{body_name} + !{guard}.{fallthrough},",
-        f"{body_name} = {body_rhs},",
-    ]
+            raise ValueError("expected byte destination")
+        return _choice(condition, f"put8({d},1).{tail}", f"put8({d},0).{tail}", prefix)
+
+    parts = split_operands(operands)
+    if len(parts) == 3:
+        dst, alternate, source = parts
+        prefix, n, d, s, _ = transfer_operands(f"{dst},{source}", addr)
+        other, _, _, u, _ = transfer_operands(f"{dst},{alternate}", addr)
+        if n not in (2, 4, 8) or other or parse_operand(dst).kind != "reg":
+            raise ValueError("Invalid three-operand conditional move")
+        before = ""
+        if family == "cmov" and parse_operand(source).kind == "mem":
+            before = prefix + f"readtmp({n},{s})."
+            prefix, s = "", "X86_TEMP_VALUE_BASE"
+        return _choice(condition, f"{prefix}vcopy({n},8,{d},{s}).{tail}",
+                       f"vcopy({n},8,{d},{u}).{tail}", before)
+    prefix, n, d, s, z = transfer_operands(operands, addr)
+    dst, src = map(parse_operand, split_operands(operands))
+    if n == 1 or src.kind == "imm" or (family == "cmov" and dst.kind != "reg"):
+        raise ValueError("invalid conditional move")
+    if family == "cfcmov":
+        if dst.kind == "reg":
+            return _choice(condition, f"{prefix}vcopy({n},8,{d},{s}).{tail}",
+                           f"vcopy(0,8,{d},{d}).{tail}")
+        return _choice(condition, f"{prefix}mov({n},{d},{s},0).{tail}", tail)
+    if src.kind == "mem":
+        prefix += f"readtmp({n},{s})."
+        s = "X86_TEMP_VALUE_BASE"
+    no = f"mov(4,{d},{d},1).{tail}" if z else tail
+    return _choice(condition, f"mov({n},{d},{s},{z}).{tail}", no, prefix)
 
 
-def _translate_rep_equations(
-    inst: Instruction,
-    prefix: str,
-    next_inst: Instruction | None,
-    context: TranslationContext,
-    *,
-    use_knowledge_base: bool,
-    knowledge_base_path: str | None,
-) -> list[str]:
-    rep_name = _rep_behaviour_name(inst, prefix)
-    body_name = _rep_body_name(inst, prefix)
-    guard = f"{prefix}_{_beh(inst.address)}_start"
-    fallthrough = f"rip({next_inst.address}).{_beh(next_inst.address)}" if next_inst else "Delta"
-    unprefixed = Instruction(
-        address=inst.address,
-        mnemonic=inst.mnemonic,
-        operands=inst.operands,
-        raw=inst.raw,
-        prefixes=tuple(item for item in inst.prefixes if item != prefix),
-    )
-    body_rhs = _equation_rhs(translate_instruction(
-        unprefixed,
-        unprefixed,
-        context,
-        use_knowledge_base=use_knowledge_base,
-        knowledge_base_path=knowledge_base_path,
-    ))
-    return [
-        f"{rep_name} = {guard}.{body_name} + !{guard}.{fallthrough},",
-        f"{body_name} = {body_rhs},",
-    ]
+def _repeat_step(mn: str, operands: str, prefix: str, width: int, current: str, tail: str) -> str | None:
+    match = re.fullmatch(r"(movs|stos|lods|ins|outs|cmps|scas)([bwdq]?)", mn)
+    if not match:
+        return None
+    base, suffix = match.groups()
+    if not suffix:
+        sizes = [parse_operand(op).mem_bytes for op in split_operands(operands)]
+        suffix = next(({1: "b", 2: "w", 4: "d", 8: "q"}[n] for n in sizes if n in (1, 2, 4, 8)), "")
+    if not suffix or (base in ("ins", "outs") and suffix == "q"):
+        raise ValueError("invalid string width")
+    condition = ("again_ne" if prefix in ("repne", "repnz") else "again_e") if base in ("cmps", "scas") else "nz"
+    step = f"{base}{suffix}_step" + (f"({width})" if width != 64 else "")
+    repeat = _choice(condition, _go(current), tail)
+    return _choice("k0", tail, f"{step}.({repeat})")
+
+
+def _rhs(inst: Instruction, addr: str | None, use_kb: bool, kb_path: str | None) -> str:
+    mn = inst.mnemonic.lower()
+    op = _format_operands(inst.operands)
+    for segment in ("fs", "gs"):
+        if segment in inst.prefixes and "[" in op and ":" not in op:
+            op = op.replace("[", segment + ":[", 1)
+    if mn in ("(bad)", ".byte", ".word"):
+        raise ValueError("undecoded instruction")
+    tail = _go(addr)
+    nxt = addr or "next"
+    width = 64
+    if "addr16" in inst.prefixes:
+        width = 16
+    elif "addr32" in inst.prefixes or 0x67 in inst.encoding_prefixes:
+        width = 32
+    rep = next((p for p in inst.prefixes if p in REP_PREFIXES), None)
+    size = string_size(mn, op)
+    segment = re.search(r"\b(fs|gs):", op, re.I)
+    if size and (not rep or width == 32 or segment):
+        if width not in (32, 64):
+            raise ValueError("Invalid MOVS address width")
+        w = width // 8
+        dst, src = ("EDI", "ESI") if w == 4 else ("RDI", "RSI")
+        if segment:
+            base = 1128 if segment[1].lower() == "fs" else 1144
+            src = f"add(Q({base}),zext({src},64))" if w == 4 else f"add(Q({base}),{src})"
+        seq = f"mov({size},progidx({dst}),progidx({src}),0)"
+        seq += f".movstep({size},{w})"
+        if rep:
+            return _choice(f"zero{width}", tail, f"{seq}.countdown({w}).{_go(inst.address)}")
+        return f"{seq}.{tail}"
+    if rep:
+        result = _repeat_step(mn, op, rep, width, inst.address, tail)
+        if result:
+            return result
+    sequence = translate_mov_family(mn, op, addr)
+    if sequence:
+        return f"{sequence}.{tail}"
+    if mn in ("mov", "movabs"):
+        if any(p in inst.prefixes for p in ("lock", "xacquire")):
+            raise ValueError("invalid MOV prefix")
+        if (any(0x40 <= b <= 0x4f for b in inst.encoding_prefixes)
+                and re.search(r"\b[abcd]h\b", op, re.I)):
+            raise ValueError("invalid MOV prefix")
+        return f"{translate_mov(mn, op, addr)}.{tail}"
+    conditional = _conditional_data(mn, op, addr, tail)
+    if conditional:
+        return conditional
+    if mn in CONDITIONAL_JUMPS or mn in LOOP_INSTRUCTIONS:
+        target = _is_direct_address(op)
+        if not target:
+            raise ValueError("expected branch address")
+        if mn in LOOP_INSTRUCTIONS:
+            return _choice(_REPEAT[mn], _go(target), tail, f"countdown({width}).")
+        return _choice(_COUNTER.get(mn) or _CONDITIONS[mn[1:]], _go(target), tail)
+
+    if mn in ("ljmp", "lcall", "jmp", "jmpabs", "call", "callq", "jmpq"):
+        call = "call" in mn
+        if mn.startswith("l") or re.match(r"(far\b|fword\b|tbyte\b)", op, re.I):
+            pointer = re.sub(r"^(?:far\s+)?(?:fword\s+(?:ptr\s+)?)?", "", op, flags=re.I)
+            mem = parse_operand(pointer)
+            if mem.kind != "mem":
+                raise ValueError("expected far memory pointer")
+            prefix, pointer = memory_index(mem, addr)
+            action = f"farcall({pointer},{nxt})" if call else f"farjump({pointer})"
+            return f"{prefix}{action}.UNDET(u)"
+        push = f"pushrip({nxt})." if call else ""
+        target = _is_direct_address(op)
+        if target:
+            return push + _go(target)
+        operand = parse_operand(op)
+        if operand.kind == "mem":
+            prefix, index = memory_index(operand, addr)
+            read = f"{prefix}readtarget({index})"
+        elif operand.bytes == 8:
+            read = f"target(Q({operand.reg_index}))"
+        else:
+            raise ValueError("invalid indirect target")
+        return f"{read}.{push}UNDET(u)"
+    if mn in ("ret", "retn", "retq", "retf", "retfq", "lret", "lretq"):
+        amount = parse_int_literal(op) if op else 0
+        if amount is None or not 0 <= amount <= 65535:
+            raise ValueError("expected imm16")
+        if mn.startswith(("retf", "lret")):
+            return f"farret({op or '0'}).UNDET(u)"
+        return "poprip." + (f"drop({op})." if op else "") + "UNDET(u)"
+
+    if mn in _SYSTEM:
+        return f"{_SYSTEM[mn]}.UNDET(u)"
+    if mn in ("int", "int3", "into"):
+        vector = {"int3": "3", "into": "4"}.get(mn, op)
+        taken = f"interrupt({vector},{nxt}).UNDET(u)"
+        return _choice("of", taken, tail) if mn == "into" else taken
+    if mn in ("int1", "icebp", "syscall"):
+        action = "syscall_enter" if mn == "syscall" else "debugtrap"
+        return f"{action}({nxt}).UNDET(u)"
+    if mn in ("iret", "iretd", "iretq", "sysret", "sysretq", "sysexit", "sysexitq"):
+        action = "iretframe" if mn.startswith("iret") else "syscall_return" if mn.startswith("sysret") else "sysexit_return"
+        w = 16 if mn == "iret" else 32
+        if mn.endswith("q") or any(0x48 <= b <= 0x4f for b in inst.encoding_prefixes):
+            w = 64
+        return f"{action}({w}).UNDET(u)"
+    if mn in ("ud0", "ud1", "ud2"):
+        return f"fault(6,{inst.address}).UNDET(u)"
+    if mn == "xbegin":
+        target = _is_direct_address(op)
+        if not target:
+            raise ValueError("expected fallback address")
+        return f"begin({target}).{tail} + abort_tx.Bfallback"
+    if mn == "xend":
+        return f"commit.{tail} + abort_tx.Bfallback"
+    if mn == "xabort":
+        return f"abort_code({op}).Bfallback"
+    if mn == "xtest":
+        return f"test_tx.{tail}"
+    if mn in ("endbr32", "endbr64"):
+        return f"check_entry.{tail}"
+    if mn in ("vmlaunch", "vmresume"):
+        return f"vm_enter.Bguest + vm_fail.{tail}"
+    if mn == "vmrun":
+        return "enter_guest.Bguest"
+
+    if use_kb and not inst.prefixes and mn != "add" and is_knowledge_base_behaviour(mn.upper(), kb_path):
+        action = _instruction_action(mn.upper(), op)
+        return format_specialized_instruction_sequence(action, addr, _beh(addr) if addr else None, kb_path)
+    prefix, args = action_operands(op, addr)
+    if "lock" in inst.prefixes:
+        args += ",lock"
+    return f"{prefix}{mn}({args}).{tail}"
 
 
 def translate_instruction(
     inst: Instruction,
     next_inst: Optional[Instruction],
     context: Optional[TranslationContext] = None,
-    use_knowledge_base: bool = True,
+    use_knowledge_base: bool = False,
     knowledge_base_path: str | None = None,
 ) -> str:
     current = _beh(inst.address)
-    next_addr = next_inst.address if next_inst else None
-    next_beh = _beh(next_addr) if next_addr else None
-    next_rip = next_addr
-    mn = inst.mnemonic.lower()
-    operands = _format_operands(inst.operands)
-
-    if mn == "jmp":
-        target = _is_direct_address(operands)
-        if target:
-            return f"{current} = rip({target}).{_beh(target)},"
-        # jmp is not a separate action: rip(parameter) performs the transfer.
-        return f"{current} = rip({_rip_operand(operands)}).UndetBeh({_undet_operand(operands)}),"
-
-    if mn in CONDITIONAL_JUMPS:
-        fallthrough = f"rip({next_rip}).{next_beh}" if next_rip and next_beh else "Delta"
-        target = _is_direct_address(operands)
-        if target:
-            return f"{current} = jmpCond(\"{mn}\").rip({target}).{_beh(target)} + !jmpCond(\"{mn}\").{fallthrough},"
-        return f"{current} = jmpCond(\"{mn}\").rip({_rip_operand(operands)}).UndetBeh({_undet_operand(operands)}) + !jmpCond(\"{mn}\").{fallthrough},"
-
-    if mn == "call":
-        return_address = next_rip or "Delta"
-        target = _is_direct_address(operands)
-        if target:
-            return f"{current} = stackPushRip({return_address}).rip({target}).{_beh(target)},"
-        return f"{current} = stackPushRip({return_address}).rip({_rip_operand(operands)}).UndetBeh({_undet_operand(operands)}),"
-
-    if mn in {"ret", "retn", "retf"}:
-        return f"{current} = stackPopRip().rip(stack).ReturnToLastCall(),"
-
-    if mn == "syscall":
-        return_rip = next_rip or "Delta"
-        return f"{current} = {_kernel_round_trip(f'SYSCALL(1,8,{return_rip})', next_beh)},"
-
-    if mn in {"int", "int3"}:
-        vector = "3" if mn == "int3" else (_is_direct_address(operands) or operands or "unknown")
-        return_rip = next_rip or "Delta"
-        return f"{current} = {_kernel_round_trip(f'INT({vector},{return_rip})', next_beh)},"
-
-    if mn == "into":
-        return_rip = next_rip or "Delta"
-        taken = f"overflowSet().{_kernel_round_trip(f'INT(4,{return_rip})', next_beh)}"
-        fallthrough = f"rip({next_rip}).{next_beh}" if next_rip and next_beh else "Delta"
-        return f"{current} = {taken} + !overflowSet().{fallthrough},"
-
-    if mn == "sysret":
-        return f"{current} = SYSRET(),"
-
-    if mn in {"iret", "iretd", "iretq"}:
-        return f"{current} = IRET(),"
-
-    if mn in {"hlt", "ud2"}:
-        return f"{current} = {mn}.Delta,"
-
-    if mn in OTHER_CONTROL_FLOW:
-        return f"{current} = Undefined, // {_undefined_instruction_comment(inst)}"
-
-    if use_knowledge_base and not inst.prefixes:
-        kb_call = translate_mov_add_instruction(mn, operands)
-        if kb_call:
-            expression = format_specialized_instruction_sequence(kb_call, next_rip, next_beh, knowledge_base_path)
-            return f"{current} = {expression},"
-        kb_name = mn.upper()
-        if is_knowledge_base_behaviour(kb_name, knowledge_base_path):
-            expression = format_specialized_instruction_sequence(_instruction_action(kb_name, operands), next_rip, next_beh, knowledge_base_path)
-            return f"{current} = {expression},"
-
-    if not use_knowledge_base and not inst.prefixes and mn in {"mov", "add"}:
-        builtin_call = translate_mov_add_instruction(mn, operands) or _instruction_action(mn.upper(), operands)
-        continuation = f"rip({next_rip}).{next_beh}" if next_rip and next_beh else "Delta"
-        return f"{current} = {_format_builtin_behaviour_sequence(builtin_call, continuation)},"
-
-    action = _instruction_action(mn, operands, inst.prefixes)
-    continuation = f"rip({next_rip}).{next_beh}" if next_rip and next_beh else "Delta"
-    return f"{current} = {action}.{continuation},"
+    try:
+        rhs = _rhs(inst, _next_address(inst, next_inst), use_knowledge_base, knowledge_base_path)
+    except ValueError as error:
+        return f"{current} = Undefined, // {_undefined_instruction_comment(inst)} ({error})"
+    return f"{current} = {rhs},"
 
 
 @dataclass(frozen=True)
@@ -524,7 +552,6 @@ def _render_behaviour_equations(
 ) -> str:
     """Pure translation core. All required data is supplied by value."""
     instructions = parse_disassembly_text(disassembly_text)
-    context = build_translation_context(instructions)
     resolved_entry = (
         _format_entry_point(entry_point)
         or _parse_disassembly_header(disassembly_text, ENTRY_POINT_PATTERNS)
@@ -532,52 +559,16 @@ def _render_behaviour_equations(
     resolved_stack = (
         _format_entry_point(stack_top)
         or _parse_disassembly_header(disassembly_text, STACK_TOP_PATTERNS)
-        or "0x7ffffffff000"
+        or hex(DEFAULT_STACK_TOP)
     )
     instruction_addresses = {_norm_addr(inst.address) for inst in instructions}
 
     lines: list[str] = []
     if resolved_entry and _norm_addr(resolved_entry) in instruction_addresses:
         lines.append(f"B0 = stackInit({resolved_stack}).rip({resolved_entry}).{_beh(resolved_entry)},")
-    control_targets: dict[str, str] = {}
-    for inst in instructions:
-        prefix = _rep_prefix(inst)
-        if prefix:
-            control_targets[_beh(inst.address)] = _rep_behaviour_name(inst, prefix)
-        elif inst.mnemonic in LOOP_INSTRUCTIONS:
-            control_targets[_beh(inst.address)] = _loop_behaviour_name(inst)
     for idx, inst in enumerate(instructions):
-        next_inst = instructions[idx + 1] if idx + 1 < len(instructions) else None
-        prefix = _rep_prefix(inst)
-        if prefix:
-            lines.extend(_translate_rep_equations(
-                inst,
-                prefix,
-                next_inst,
-                context,
-                use_knowledge_base=use_knowledge_base,
-                knowledge_base_path=knowledge_base_path,
-            ))
-        elif inst.mnemonic in LOOP_INSTRUCTIONS:
-            lines.extend(_translate_loop_equations(
-                inst,
-                next_inst,
-                instructions,
-                context,
-                use_knowledge_base=use_knowledge_base,
-                knowledge_base_path=knowledge_base_path,
-            ))
-        else:
-            lines.append(translate_instruction(
-                inst,
-                next_inst,
-                context,
-                use_knowledge_base=use_knowledge_base,
-                knowledge_base_path=knowledge_base_path,
-            ))
-    for source_name, controller_name in sorted(control_targets.items(), key=lambda item: len(item[0]), reverse=True):
-        reference = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(source_name)}(?![A-Za-z0-9_])")
-        lines = [reference.sub(controller_name, line) for line in lines]
+        following = instructions[idx + 1] if idx + 1 < len(instructions) else None
+        lines.append(translate_instruction(inst, following, use_knowledge_base=use_knowledge_base, knowledge_base_path=knowledge_base_path))
     return "\n".join(lines) + ("\n" if lines else "")
 
 
@@ -604,7 +595,7 @@ def analyse_behaviour_algebra_file(path: str) -> BehaviourAlgebraStats:
             if equation_pattern.match(line):
                 behaviour_count += 1
             undefined_count += len(re.findall(r"\bUndefined\b", line))
-            undetbeh_count += len(re.findall(r"\bUndetBeh\s*\(", line))
+            undetbeh_count += len(re.findall(r"\b(?:UndetBeh|UNDET)\s*\(", line))
     return BehaviourAlgebraStats(behaviour_count, undefined_count, undetbeh_count)
 
 
@@ -619,14 +610,10 @@ def TranslateAlgebraBehaviour(
     """
     Translate a disassembled binary code file to Behaviour Algebra equations.
 
-    Full-process explicit-RIP semantics:
-      B0 = stackInit(STACK_TOP).rip(PROCESS_ENTRY).BPROCESS_ENTRY,
-      normal instruction: action(...).rip(NEXT).BNEXT,
-      knowledge-base behaviour: behaviour(...);rip(NEXT).BNEXT,
-      jmp: rip(TARGET).BTARGET,
-      call: stackPushRip(NEXT).rip(TARGET).BTARGET,
-      ret: stackPopRip().rip(stack).ReturnToLastCall().
+    Known continuations use explicit RIP. Dynamic destinations use UNDET(u).
     """
+    from .instruction_trace import write_instruction_trace
+
     input_path = Path(source).resolve()
     if not input_path.exists():
         raise FileNotFoundError(str(input_path))
@@ -635,19 +622,19 @@ def TranslateAlgebraBehaviour(
     context = build_translation_context(instructions)
     output_path = Path(destination).resolve() if destination else input_path.with_suffix(".beh")
     kb_path = None
-    kb_active = True
+    kb_active = False
     generate_trace_tsv = False
     generate_trace_json = False
     if files:
-        kb_active = files.get("knowledge_base_active", True) is not False
         kb_path = files.get("knowledge_base") or files.get("knb")
+        kb_active = files.get("knowledge_base_active", bool(kb_path)) is not False
         generate_trace_tsv = files.get("generate_trace_tsv", False) is True
         generate_trace_json = files.get("generate_trace_json", False) is True
     if kb_active:
         kb_path = kb_path or default_knowledge_base_path()
 
     resolved_entry = _format_entry_point(entry_point) or _parse_disassembly_header(disassembly_text, ENTRY_POINT_PATTERNS)
-    resolved_stack = _format_entry_point(stack_top) or _parse_disassembly_header(disassembly_text, STACK_TOP_PATTERNS) or "0x7ffffffff000"
+    resolved_stack = _format_entry_point(stack_top) or _parse_disassembly_header(disassembly_text, STACK_TOP_PATTERNS) or hex(DEFAULT_STACK_TOP)
     instruction_addresses = {_norm_addr(inst.address) for inst in instructions}
     entry_available = bool(resolved_entry and _norm_addr(resolved_entry) in instruction_addresses)
 
@@ -663,7 +650,8 @@ def TranslateAlgebraBehaviour(
         out.write("// Explicit RIP semantics: rip(X) sets current RIP to X.\n")
         out.write("// Stack model: only return RIP values are pushed/popped.\n")
         out.write(f"// Source: {input_path}\n")
-        out.write(f"// Knowledge base: {kb_path if kb_active and kb_path else 'disabled'}\n")
+        if kb_active:
+            out.write(f"// Knowledge base: {kb_path}\n")
         out.write(f"// Translation type: {type}\n")
         if resolved_entry:
             out.write(f"// Process entry point: {resolved_entry}\n")

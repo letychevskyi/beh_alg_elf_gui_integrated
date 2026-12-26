@@ -6,6 +6,39 @@ from pathlib import Path
 from typing import Sequence
 
 
+ACTIONS_DIR = Path(__file__).resolve().parent.parent / "Actions"
+INSTRUCTION_ACTIONS = Path(__file__).resolve().parent.parent / "instructions.act"
+INSTRUCTION_CONSTANTS = INSTRUCTION_ACTIONS.with_suffix(".ini")
+
+
+def project_action_path(source: str | Path) -> Path:
+    path = Path(source).with_suffix(".act")
+    if path.resolve() == INSTRUCTION_ACTIONS.resolve() or (
+        path.exists() and INSTRUCTION_ACTIONS.exists() and path.samefile(INSTRUCTION_ACTIONS)
+    ):
+        raise ValueError(f"Reserved file: {INSTRUCTION_ACTIONS}")
+    return path
+
+
+def replace_inline_guard_actions_in_text(behaviour_text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Extract inline conditions when exporting a behaviour project."""
+    names: dict[str, str] = {}
+
+    def replace(match: re.Match[str]) -> str:
+        condition = " ".join(match[1].split())
+        name = names.setdefault(condition, f"guard{len(names) + 1}")
+        return name + "."
+
+    text = re.sub(r"\(([^()\n]+?)\s*->\s*1\)\.", replace, behaviour_text)
+    return text, [(name, condition) for condition, name in names.items()]
+
+
+def project_actions(source: str | Path, guards: Sequence[tuple[str, str]]) -> tuple[Path, str]:
+    path = project_action_path(source)
+    text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+    return path, update_guard_actions_project_text(text, guards)
+
+
 KB_BEHAVIOURS_BEGIN = "// KnowledgeBase behaviours begin"
 KB_BEHAVIOURS_END = "// KnowledgeBase behaviours end"
 GUARD_ACTIONS_BEGIN = "// Generated guard actions begin"
@@ -117,12 +150,14 @@ def normalize_behaviour_sequence_parentheses(text: str) -> str:
     return "".join(lines)
 
 
-def build_behaviour_project_text(behaviour_text: str, kb: KnowledgeBaseContent) -> str:
-    if not kb.behaviours:
+def build_behaviour_project_text(behaviour_text: str, kb: KnowledgeBaseContent | None = None) -> str:
+    path = kb.path if kb else ACTIONS_DIR / "helpers.beh"
+    helpers = kb.behaviours if kb else path.read_text(encoding="utf-8-sig")
+    if not helpers:
         return behaviour_text
-    behaviours = normalize_behaviour_sequence_parentheses(kb.behaviours)
+    behaviours = normalize_behaviour_sequence_parentheses(helpers)
     block = (
-        f"{KB_BEHAVIOURS_BEGIN}: {kb.path}\n"
+        f"{KB_BEHAVIOURS_BEGIN}: {path}\n"
         f"{behaviours}\n"
         f"{KB_BEHAVIOURS_END}"
     )
@@ -147,7 +182,11 @@ def update_guard_actions_project_text(action_text: str, guard_actions: Sequence[
     base = pattern.sub("\n", action_text).rstrip()
     if not guard_text:
         return base + ("\n" if base else "")
-    return base + "\n\n" + guard_text + "\n"
+    # Separate the generated definitions from an existing final action.
+    last = next((line.split("//")[0].rstrip() for line in reversed(base.splitlines())
+                 if line.split("//")[0].strip()), "")
+    separator = "\n," if last and not last.endswith(",") else ""
+    return base + separator + "\n\n" + guard_text + "\n"
 
 
 def build_actions_project_text(

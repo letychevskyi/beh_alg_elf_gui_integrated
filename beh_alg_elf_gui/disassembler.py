@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Callable, List, Optional
 
 from .elf_utils import ElfScanResult, human_size
+from .memory_map import DEFAULT_STACK_TOP
 
 
 @dataclass
@@ -16,7 +17,7 @@ class DisassemblyOptions:
     intel_syntax: bool = True
     synthetic_main_base: int = 0x400000
     synthetic_gap: int = 0x10000000
-    synthetic_stack_top: int = 0x7FFFFFFFF000
+    synthetic_stack_top: int = DEFAULT_STACK_TOP
 
 
 def objdump_available() -> bool:
@@ -24,7 +25,7 @@ def objdump_available() -> bool:
 
 
 def _objdump_command(path: str, adjust_vma: int, intel_syntax: bool) -> List[str]:
-    cmd = ["objdump", "-d"]
+    cmd = ["objdump", "-d", "-w"]
     if intel_syntax:
         cmd.append("-Mintel")
     if adjust_vma:

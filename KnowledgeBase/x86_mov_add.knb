@@ -1,62 +1,10 @@
 [DESCRIPTIONS]
-УКР: База знань семантики розглянутих x86-інструкцій. Вона містить рівняння поведінок і листові дії для MOV та ADD, компактну абстрактну модель SYSCALL/INT і службові поведінки ADDR, ReadMem, WriteReg, WriteMem, ADD і MULT. Kernel-модель покриває всі номери syscall та програмні вектори 0..255 через параметризовані предикати середовища, не включаючи машинний код конкретного ядра. Універсальна дія rip(x) встановлює RIP і використовується для повернення до наступної користувацької інструкції.
-
-ENG: Knowledge base for the considered x86 semantics. It contains MOV and ADD behaviours, a compact abstract SYSCALL/INT kernel model, and the ADDR, ReadMem, WriteReg, WriteMem, ADD, and MULT service behaviours. The kernel model covers every syscall number and software vector 0..255 through parameterized environment predicates without embedding a concrete kernel image. The rip(x) action returns control to the next user instruction.
+x86-64. Mem(i) is one byte. Register aliases share slots as specified in X86_64_Mem_MOV_UA.
+Q(t) = ReadLE(8,t). P = add(zext(0x00010000,65),zext(Q(X86_EFFECTIVE_ADDRESS_BASE),65)).
+X86_IMMEDIATE_BASE = 0x3480, X86_EFFECTIVE_ADDRESS_BASE = 0x3488, X86_TEMP_VALUE_BASE = 0x3490. Program address A maps to Mem(0x10000+A).
+The uppercase helper behaviours below are retained for legacy files.
 
 [BEHAVIOURS]
-// all_x86_behaviors_considered.txt
-// Рівняння поведінок для всіх x86-інструкцій і службових обчислень,
-// семантику яких ми розглядали.
-// Тут немає листових дій із перед-/післяумовами.
-// Дії мають бути у файлі all_x86_actions_considered.txt.
-
-// ============================================================
-// MOV
-// type = 0: константа -> регістр
-// type = 1: регістр -> регістр
-// type = 2: регістр -> пам'ять
-// type = 3: пам'ять -> регістр
-// type = 4: константа -> пам'ять
-// ============================================================
-
-MOV(x,y,bytes,type) =
-    atype0(type).movRegConst(x,y,bytes)
-  + atype1(type).movRegReg(x,y,bytes)
-  + atype2(type).movRegMem(x,y,bytes)
-  + atype3(type).movMemReg(x,y,bytes)
-  + atype4(type).movMemConst(x,y,bytes),
-
-movRegConst(x,y,bytes) =
-    movRegConst1(x,y,bytes)
-  + movRegConst2(x,y,bytes)
-  + movRegConst4(x,y,bytes)
-  + movRegConst8(x,y,bytes),
-
-movRegReg(x,y,bytes) =
-    movRegReg1(x,y,bytes)
-  + movRegReg2(x,y,bytes)
-  + movRegReg4(x,y,bytes)
-  + movRegReg8(x,y,bytes),
-
-movRegMem(x,y,bytes) =
-    movRegMem1(x,y,bytes)
-  + movRegMem2(x,y,bytes)
-  + movRegMem4(x,y,bytes)
-  + movRegMem8(x,y,bytes),
-
-movMemReg(x,y,bytes) =
-    movMemReg1(x,y,bytes)
-  + movMemReg2(x,y,bytes)
-  + movMemReg4(x,y,bytes)
-  + movMemReg8(x,y,bytes),
-
-movMemConst(x,y,bytes) =
-    movMemConst1(x,y,bytes)
-  + movMemConst2(x,y,bytes)
-  + movMemConst4(x,y,bytes)
-  + movMemConst8(x,y,bytes),
-
-// ============================================================
 // x86 ADD
 // type = 0: константа додається до регістра, результат у регістр
 // type = 1: регістр додається до регістра, результат у регістр
@@ -221,8 +169,41 @@ IRET() =
     restoreInterruptContext(),
 
 [ACTIONS]
-// Universal control-flow action
-rip(x) : 1 -> RIP = x,
+// The input vector width determines the constant length in bytes.
+// All right-hand sides of one action read the same pre-state.
+constant(v) : 1 -> Forall(i, 0 <= i < bitwidth(v)/8) Mem(X86_IMMEDIATE_BASE+i) = extract(v,8*i+7,8*i),
+addr(a) : 1 -> Forall(i, 0 <= i < 8) Mem(X86_EFFECTIVE_ADDRESS_BASE+i) = extract(a,8*i+7,8*i),
+mov(n,d,s,z) : 1 -> Forall(i, 0 <= i < n) Mem(d+i) = Mem(s+i); Forall(i, 0 <= i < 4*z) Mem(d+4+i) = 0x00,
+readtmp(n,p) : 1 -> Forall(i, 0 <= i < n) Mem(X86_TEMP_VALUE_BASE+i) = Mem(p+i),
+put8(d,v) : 1 -> Mem(d) = v,
+rip(x) : 1 -> Forall(i, 0 <= i < 8) Mem(0x408+i) = extract(x,8*i+7,8*i),
+stackInit(x) : 1 -> Forall(i, 0 <= i < 8) Mem(449+i) = extract(x,8*i+7,8*i),
+target(x) : 1 -> u = x,
+readtarget(p) : 1 -> u = Q(p),
+pushrip(x) : 1 -> RSP = RSP-8; Forall(i, 0 <= i < 8) Mem(0x10000+RSP-8+i) = extract(x,8*i+7,8*i),
+poprip : 1 -> u = Q(0x10000+RSP); RSP = RSP+8,
+drop(k) : 1 -> RSP = RSP+k,
+at(t) : u == t -> 1,
+
+co : OF == 1 -> 1,
+cno : OF == 0 -> 1,
+cb : CF == 1 -> 1,
+cae : CF == 0 -> 1,
+ce : ZF == 1 -> 1,
+cne : ZF == 0 -> 1,
+cbe : CF == 1 || ZF == 1 -> 1,
+ca : CF == 0 && ZF == 0 -> 1,
+cs : SF == 1 -> 1,
+cns : SF == 0 -> 1,
+cp : PF == 1 -> 1,
+cnp : PF == 0 -> 1,
+cl : SF != OF -> 1,
+cge : SF == OF -> 1,
+cle : ZF == 1 || SF != OF -> 1,
+cg : ZF == 0 && SF == OF -> 1,
+zero16 : CX == 0 -> 1,
+zero32 : ECX == 0 -> 1,
+zero64 : RCX == 0 -> 1,
 
 // Compact kernel-space dispatch predicates and abstract effects.
 // syscallSupported(number) and interruptVectorInstalled(vector) are
@@ -258,66 +239,6 @@ atype1(type) : type == 1 -> 1,
 atype2(type) : type == 2 -> 1,
 atype3(type) : type == 3 -> 1,
 atype4(type) : type == 4 -> 1,
-
-// ============================================================
-// MOV: константа -> регістр
-// ============================================================
-
-movRegConst1(x,y,bytes) : bytes == 1 -> R(x) = y & 0xff,
-
-movRegConst2(x,y,bytes) : bytes == 2 -> R(x) = y & 0x00ff; R(x+1) = (y & 0xff00) >> 8,
-
-movRegConst4(x,y,bytes) : bytes == 4 -> R(x) = y & 0x000000ff; R(x+1) = (y & 0x0000ff00) >> 8; R(x+2) = (y & 0x00ff0000) >> 16; R(x+3) = (y & 0xff000000) >> 24; R(x+4) = 0; R(x+5) = 0; R(x+6) = 0; R(x+7) = 0,
-
-movRegConst8(x,y,bytes) : bytes == 8 -> R(x) = y & 0x00000000000000ff; R(x+1) = (y & 0x000000000000ff00) >> 8; R(x+2) = (y & 0x0000000000ff0000) >> 16; R(x+3) = (y & 0x00000000ff000000) >> 24; R(x+4) = (y & 0x000000ff00000000) >> 32; R(x+5) = (y & 0x0000ff0000000000) >> 40; R(x+6) = (y & 0x00ff000000000000) >> 48; R(x+7) = (y & 0xff00000000000000) >> 56,
-
-// ============================================================
-// MOV: регістр -> регістр
-// ============================================================
-
-movRegReg1(x,y,bytes) : bytes == 1 -> R(x) = R(y),
-
-movRegReg2(x,y,bytes) : bytes == 2 -> R(x) = R(y); R(x+1) = R(y+1),
-
-movRegReg4(x,y,bytes) : bytes == 4 -> R(x) = R(y); R(x+1) = R(y+1); R(x+2) = R(y+2); R(x+3) = R(y+3); R(x+4) = 0; R(x+5) = 0; R(x+6) = 0; R(x+7) = 0,
-
-movRegReg8(x,y,bytes) : bytes == 8 -> R(x) = R(y); R(x+1) = R(y+1); R(x+2) = R(y+2); R(x+3) = R(y+3); R(x+4) = R(y+4); R(x+5) = R(y+5); R(x+6) = R(y+6); R(x+7) = R(y+7),
-
-// ============================================================
-// MOV: регістр -> пам'ять
-// ============================================================
-
-movRegMem1(x,y,bytes) : bytes == 1 -> M(R(y)) = R(x),
-
-movRegMem2(x,y,bytes) : bytes == 2 -> M(R(y)) = R(x); M(R(y)+1) = R(x+1),
-
-movRegMem4(x,y,bytes) : bytes == 4 -> M(R(y)) = R(x); M(R(y)+1) = R(x+1); M(R(y)+2) = R(x+2); M(R(y)+3) = R(x+3),
-
-movRegMem8(x,y,bytes) : bytes == 8 -> M(R(y)) = R(x); M(R(y)+1) = R(x+1); M(R(y)+2) = R(x+2); M(R(y)+3) = R(x+3); M(R(y)+4) = R(x+4); M(R(y)+5) = R(x+5); M(R(y)+6) = R(x+6); M(R(y)+7) = R(x+7),
-
-// ============================================================
-// MOV: пам'ять -> регістр
-// ============================================================
-
-movMemReg1(x,y,bytes) : bytes == 1 -> R(x) = M(R(y)),
-
-movMemReg2(x,y,bytes) : bytes == 2 -> R(x) = M(R(y)); R(x+1) = M(R(y)+1),
-
-movMemReg4(x,y,bytes) : bytes == 4 -> R(x) = M(R(y)); R(x+1) = M(R(y)+1); R(x+2) = M(R(y)+2); R(x+3) = M(R(y)+3); R(x+4) = 0; R(x+5) = 0; R(x+6) = 0; R(x+7) = 0,
-
-movMemReg8(x,y,bytes) : bytes == 8 -> R(x) = M(R(y)); R(x+1) = M(R(y)+1); R(x+2) = M(R(y)+2); R(x+3) = M(R(y)+3); R(x+4) = M(R(y)+4); R(x+5) = M(R(y)+5); R(x+6) = M(R(y)+6); R(x+7) = M(R(y)+7),
-
-// ============================================================
-// MOV: константа -> пам'ять
-// ============================================================
-
-movMemConst1(x,y,bytes) : bytes == 1 -> M(R(x)) = y & 0xff,
-
-movMemConst2(x,y,bytes) : bytes == 2 -> M(R(x)) = y & 0x00ff; M(R(x)+1) = (y & 0xff00) >> 8,
-
-movMemConst4(x,y,bytes) : bytes == 4 -> M(R(x)) = y & 0x000000ff; M(R(x)+1) = (y & 0x0000ff00) >> 8; M(R(x)+2) = (y & 0x00ff0000) >> 16; M(R(x)+3) = (y & 0xff000000) >> 24,
-
-movMemConst8(x,y,bytes) : bytes == 8 -> M(R(x)) = y & 0x00000000000000ff; M(R(x)+1) = (y & 0x000000000000ff00) >> 8; M(R(x)+2) = (y & 0x0000000000ff0000) >> 16; M(R(x)+3) = (y & 0x00000000ff000000) >> 24; M(R(x)+4) = (y & 0x000000ff00000000) >> 32; M(R(x)+5) = (y & 0x0000ff0000000000) >> 40; M(R(x)+6) = (y & 0x00ff000000000000) >> 48; M(R(x)+7) = (y & 0xff00000000000000) >> 56,
 
 // ============================================================
 // ADDR: обчислення ефективної адреси в R(0)
@@ -432,51 +353,9 @@ MULT_UNKNOWN_REG8(x,xb,y,yt,z) : xb < 0 && yt == 8 -> R(z) = R(x) * (R(y) + (R(y
 MULT_UNKNOWN_CONST(x,xb,y,yt,z) : xb < 0 && yt == 0 -> R(z) = R(x) * y,
 
 [ENVIRONMENT]
-
-RIP == 0x00 &&
-RFLAGS == 0x00 &&
-RSP == 0x00 &&
-CS == 0x00 &&
-SS == 0x00 &&
-OF == 0x00 &&
-SYSCALL_RETURN_RIP == 0x00 &&
-SYSCALL_SAVED_RFLAGS == 0x00 &&
-SYSCALL_SAVED_RSP == 0x00 &&
-INTERRUPT_VECTOR == 0x00 &&
-INTERRUPT_RETURN_RIP == 0x00 &&
-INTERRUPT_SAVED_CS == 0x00 &&
-INTERRUPT_SAVED_RFLAGS == 0x00 &&
-INTERRUPT_SAVED_RSP == 0x00 &&
-INTERRUPT_SAVED_SS == 0x00 &&
-R(1) == 0x00 &&
-R(2) == 0x00 &&
-R(3) == 0x00 &&
-R(4) == 0x00 &&
-R(5) == 0x00 &&
-R(6) == 0x00 &&
-R(7) == 0x00 &&
-R(8) == 0x00 &&
-R(9) == 0x00 &&
-R(10) == 0x00 &&
-R(11) == 0x00 &&
-R(12) == 0x00 &&
-R(13) == 0x00 &&
-R(14) == 0x00 &&
-R(15) == 0x00 &&
-R(16) == 0x00 &&
-R(17) == 0x00 &&
-R(18) == 0x00 &&
-R(19) == 0x00 &&
-R(20) == 0x00 &&
-R(21) == 0x00 &&
-R(22) == 0x00 &&
-R(23) == 0x00 &&
-R(24) == 0x00 &&
-R(25) == 0x00 &&
-R(26) == 0x00 &&
-R(27) == 0x00 &&
-R(28) == 0x00 &&
-R(29) == 0x00 &&
-R(30) == 0x00 &&
-R(31) == 0x00 &&
-R(32) == 0x00
+X86_IMMEDIATE_BASE == 0x3480 &&
+X86_EFFECTIVE_ADDRESS_BASE == 0x3488 &&
+X86_TEMP_VALUE_BASE == 0x3490 &&
+P == add(zext(0x00010000,65),zext(Q(X86_EFFECTIVE_ADDRESS_BASE),65)) &&
+Forall(j, 0 <= j < 16) Forall(i, 0 <= i < 8) Mem(1+64*j+i) == 0x00 &&
+Forall(i, 0 <= i < 16) Mem(0x408+i) == 0x00

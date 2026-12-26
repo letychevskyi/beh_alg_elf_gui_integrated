@@ -1,0 +1,8 @@
+{
+  "rax": "0x80",
+  "rcx": "0xffffff80",
+  "rdx": "0xffffffffffffff80",
+  "r8": "0xffffffffffffff80",
+  "rsi": "0x3412",
+  "0x2000:4": "0x12341234"
+}

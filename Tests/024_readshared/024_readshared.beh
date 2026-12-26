@@ -1,0 +1,18 @@
+// Behaviour Algebra translation
+// Explicit RIP semantics: rip(X) sets current RIP to X.
+// Stack model: only return RIP values are pushed/popped.
+// Source: /home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/024_readshared/024_readshared.asm
+// Translation type: x86
+// Process entry point: 0x401000
+// Synthetic stack top: 0x7ffffffff000
+// Instructions translated: 7
+// Direct call sites analysed: 0
+
+B0 = stackInit(0x7ffffffff000).rip(0x401000).B401000,
+B401000 = constant(0x8877665544332211).mov(8,1,X86_IMMEDIATE_BASE,0).rip(0x401010).B401010,
+B401010 = vcopy(8,16,2048,1).rip(0x401020).B401020,
+B401020 = mov(8,0x12000,1,0).rip(0x401030).B401030,
+B401030 = vcopy(16,64,2112,0x12000).rip(0x401040).B401040,
+B401040 = vcopy(16,64,2176,0x12000).rip(0x401050).B401050,
+B401050 = vcopy(16,64,2240,0x12000).rip(0x401060).B401060,
+B401060 = vcopy(16,64,2304,0x12000).Delta,

@@ -11,8 +11,6 @@ python main.py
 
 Main GUI entry point: `beh_alg_elf_gui/gui.py`.
 
-The menu item `Optimization -> Concretize Undetermined Control Flow` now invokes the real concretization pass from `beh_alg_elf_gui/concretizer.py`.
-
 ## File naming policy
 
 All project files must be named after the ELF name:
@@ -20,99 +18,212 @@ All project files must be named after the ELF name:
 - `<ELF name>.asm`
 - `<ELF name>.beh`
 - `<ELF name>.act`
-- `<ELF name>.ini`
 
-No generated project file may add processing-state words or suffixes to the ELF name. In particular, names such as `<ELF name>.combined.asm`, `<ELF name>.combined.beh`, `<ELF name>.concretized.beh`, or `<ELF name>.combined.ini` are invalid.
+No generated project file may add processing-state words or suffixes to the ELF name. In particular, names such as `<ELF name>.combined.asm`, `<ELF name>.combined.beh`, or `<ELF name>.combined.ini` are invalid.
 
-Concretization must not create another `.beh` file. All concretization changes are saved back into the same existing `<ELF name>.beh` file.
+Legacy initial states can be loaded from `<ELF name>.ini` by explicitly enabling the local .ini option.
 
-The `.ini` file must be named exactly `<ELF name>.ini`. It must not include `combined` or any other added word in the file name.
+## Спільний файл дій
 
-When an algebraic project is created, the behaviours file must include all behaviours from the knowledge base after the `[BEHAVIOURS]` section header.
+Постійний шлях від кореня проєкту — `./instructions.act`. Він не залежить від робочого каталогу PyCharm чи розташування відкритої моделі.
 
-Auxiliary generated files are optional. Instruction trace `.trace.json`, instruction trace `.trace.tsv`, and concretization `.report.txt` files are disabled by default and are generated only when enabled in the Settings menu.
+| Файл | Призначення |
+|---|---|
+| [instructions.act](instructions.act) | Спільні дії всіх моделей. Зберігайте файл у UTF-8, навіть якщо він поки порожній. |
+| [instructions.ini](instructions.ini) | Спільні цілочислові константи для моделювання. |
+| `demo.beh` | Рівняння поведінок моделі `demo`. |
+| `demo.act` | Додаткові дії лише для `demo.beh`. |
+
+Формалізації інструкцій зберігаються у [instructions.act](instructions.act) поруч із `main.py` у форматі `.act` без заголовків секцій. Редагуйте цей файл, щоб змінити визначення для всіх моделей. Під час запуску застосунок завантажує визначення у словник `self.actions`. Порожній файл дає порожній словник. Перед покроковим або інтерпретованим виконанням застосунок перевіряє, чи змінився файл, і за потреби оновлює словник. Шлях до файлу відображається в журналі.
+
+Файл `<ELF name>.act` поруч із моделлю доповнює спільний словник локальними діями та умовами переходів. За збігу імен діє спільне визначення. Команда **Дії → Створити алгебраїчний проект** додає допоміжні поведінки з `Actions/helpers.beh`. Спільні дії до локального файлу не копіюються.
+
+Auxiliary generated files are optional. Instruction trace `.trace.json` and `.trace.tsv` files are disabled by default and are generated only when enabled in the Settings menu.
 
 The File menu includes a mocked ARM binary loader. It lets the user select an ARM binary file and records the selection in the GUI log, but it does not yet disassemble or translate ARM code.
 
-## Control-flow concretization methods
+## Спільні константи
 
-The concretization pass is implemented in `beh_alg_elf_gui/concretizer.py`. It replaces unresolved `UndetBeh(...)` control-flow equations when a statically justified target can be inferred. The methods below are intentionally generic and must not depend on one particular register name, instruction address, or ELF test.
+Файл [instructions.ini](instructions.ini) лежить поруч із `main.py` та `instructions.act`. Застосунок читає його під час запуску та перевіряє перед кожним новим сеансом моделювання або покрокового виконання. Відкритий сеанс зберігає початкові значення.
 
-The pass uses these information sources:
+Записуйте по одному визначенню `ІМ’Я = число` на рядок без заголовків секцій. Використовуйте латинські літери, цифри й підкреслення. Ім’я не може починатися з цифри. Регістр літер має значення. Підтримуються десяткові й шістнадцяткові цілі числа та коментарі після `#`.
 
-- parsed disassembly instructions and instruction addresses;
-- RIP-relative effective addresses computed from the address of the next instruction;
-- ELF relocation and symbol information when available;
-- initial bytes from mapped ELF load segments when a memory cell can be read from the file image;
-- statically observed writes to global memory cells, especially `mov [rip+disp], value`;
-- a lightweight basic-block predecessor graph for bounded backward tracking.
+| Константи | Значення |
+|---|---|
+| `BITS_PER_BYTE` | 8 |
+| `WORD_BYTES`, `DWORD_BYTES`, `QWORD_BYTES` | 2, 4, 8 |
+| `BYTE_MASK`, `WORD_MASK`, `DWORD_MASK`, `QWORD_MASK` | Маски з 8, 16, 32 і 64 одиничних бітів відповідно |
 
-The currently supported concretization methods are:
+Константи можна використовувати в аргументах викликів у `.beh`, стартових аргументах інтерпретованої моделі, формулах дій у спільному й локальному `.act` та початковій умові локального `.ini`. Під час підстановки імена замінюються числами. Окремих змінних для констант у стані немає. Присвоєння константі та повторне визначення імені у файлі спричиняють помилку.
 
-1. Direct target preservation.
-   Direct `call`, `jmp`, and conditional jump targets are translated directly by the normal translator and do not require `UndetBeh` concretization.
+Наприклад, для `demo.beh` із рівнянням `B = fill(DWORD_BYTES).Delta` запишіть у `demo.act` дію `fill(n): 1 -> Forall(i, 0<=i<=n-1) M(i)=BYTE_MASK`. Після кроку комірки від `M(0)` до `M(3)` міститимуть 255.
 
-2. Register backward tracking for indirect control flow.
-   For `call R` or `jmp R`, where `R` is any recognized register, the concretizer tries to recover the value of `R` before the control-flow instruction. Supported defining instructions include `mov`, `movabs`, `lea`, `xor R,R`, and simple `add/sub` with constants.
+## Intel x86-64 translation
 
-3. RIP-relative global memory tracking.
-   For an instruction such as `mov R,QWORD PTR [rip+disp]`, the effective address is computed exactly as `next_rip + disp`. The memory value may come from ELF relocations, the ELF file image, or a statically observed global write.
+The GUI and `translate_disassembly_text` use the same instruction rules.
+Each instruction produces one equation. The next address is the instruction
+address plus its encoded length, including wrapped objdump bytes. When a
+listing omits machine bytes, the next row supplies the address. A final
+instruction without a known successor uses `Delta` for fall-through.
 
-4. Global write/read propagation.
-   The concretizer indexes writes of the form `mov [rip+disp], X`. Later reads from the same computed address may use the recovered value of `X`. This generalizes chains such as:
+```text
+401000: 39 d8 cmp eax,ebx
+401002: 76 04 jbe 401008
+401004: 66 89 d8 mov ax,bx
 
-   ```asm
-   mov QWORD PTR [rip+a], r12
-   mov rbx, QWORD PTR [rip+b]   ; same computed address
-   mov rdx, QWORD PTR [rbx]
-   call rdx
-   ```
+B401000 = cmp(4,1,65).rip(0x401002).B401002,
+B401002 = cbe.rip(0x401008).B401008 + !cbe.rip(0x401004).B401004,
+B401004 = mov(2,1,65,0).rip(0x401007).B401007,
+```
 
-   The method is not tied to `r12`, `rbx`, or `rdx`; any supported register can participate in the chain.
+The byte map in `beh_alg_elf_gui/memory_map.py` follows Appendix A of
+`X86_64_Mem_MOV_UA.docx`. Register aliases share storage. Program address A
+maps to Mem index 0x10000 + A, with a 65-bit result. FS and GS use their
+segment bases. Q(t) reads eight little-endian bytes from index t.
 
-5. Memory-through-register tracking.
-   If a register is recovered as a concrete address, a following memory operand based on that register can be evaluated. For example, if `rbx = 0x439280`, then `mov rdx,QWORD PTR [rbx]` is treated as a read from `M(0x439280)`.
+Ordinary actions share one byte width for equal-sized operands. Mixed
+widths use width/index pairs. Immediate values use Imm(v). Scalar MOV uses
+the four-argument action from `MOV_TRANSLATION.docx` and `MOV.docx`.
+The translator prepares the address before the constant, then copies n
+bytes. The z bit clears the upper four bytes on 32-bit GPR writes.
 
-6. Bounded predecessor-block tracking.
-   When a value is not defined inside the current basic block, the concretizer inspects a small number of predecessor blocks. This allows simple branch-to-block cases to be resolved without performing full symbolic execution.
+```text
+mov word ptr [rax+2*rdx],7
+addr(add(Q(1),shl(Q(193),1))).constant(0x0007).mov(2,P,X86_IMMEDIATE_BASE,0)
+```
 
-7. ELF relocation and symbol resolution.
-   If a computed memory cell is a relocation cell, the relocation target is converted to a concrete synthetic address using the known module base and symbol offset. Dynamic symbol lookup and loader finalizer patterns are also recognized by dedicated heuristics.
+X86_IMMEDIATE_BASE occupies 0x3480–0x3487, X86_EFFECTIVE_ADDRESS_BASE occupies 0x3488–0x348F, and X86_TEMP_VALUE_BASE occupies
+0x3490–0x3497. P denotes 0x10000 + Q(X86_EFFECTIVE_ADDRESS_BASE) at the time of the access.
+A regular CMOV reads its memory source into X86_TEMP_VALUE_BASE before testing the condition.
+REP checks the counter before the first step and after each step.
 
-8. Guarded concretization.
-   If a target set depends on a context value that cannot be collapsed to one unconditional target, the equation is emitted with generated guard actions such as `guard1.rip(target).Btarget`. Guard definitions are written to the `.act` file.
-
-9. Shared fallback over-approximation.
-   If a control-flow target cannot be concretized but fallback targets are available, the equation may be redirected to a generated fallback behaviour containing an over-approximation of possible targets.
-
-Current limitations:
-
-- the analysis is not a full symbolic executor;
-- it does not prove all path conditions;
-- predecessor tracking is intentionally bounded;
-- complex indexed addressing, unknown call side effects, and opaque memory aliases may remain unresolved;
-- deeper global write/read tracking is run only for control-flow addresses that appear as `UndetBeh` sites in the behaviour file, so large disassemblies do not trigger the expensive analysis for every indirect branch.
-
-## Knowledge base translation policy
-
-For the x86 knowledge base, names from `[BEHAVIOURS]` are behaviours and names from `[ACTIONS]` are actions.
-
-During translation, `.` may be used only after an action followed by another action or a behaviour. If the previous component is a behaviour, the next component must be separated with sequential composition `;`.
-
-If an instruction mnemonic is present in `[BEHAVIOURS]` but its operands cannot be specialized, the fallback translation must still treat that mnemonic as an uppercase behaviour. For example, `MOV(...);(rip(next).Bnext)` is valid, while `MOV(...).rip(next).Bnext` is invalid.
-
-The x86 segment bases `cs`, `ds`, `es`, `ss`, `fs`, and `gs` are ignored during translation. If one of these names appears as an instruction prefix, the prefixed instruction is translated as that instruction without the segment prefix. If one appears as an operand segment qualifier, such as `es:[rdi]` or `fs:0x28`, only the plain operand address is emitted.
-
-Non-segment x86 instruction prefixes, such as `rep`, `lock`, `notrack`, and `data16`, must not become the translated mnemonic. The prefixed instruction is translated by its real mnemonic and normal operand-parameter algorithm first; then the prefix is appended as the last instruction parameter. For example, `rep stos QWORD PTR es:[rdi],rax` is emitted as `stos([rdi],8,rax,rep)`. If several non-segment prefixes are present, their names are combined in encounter order into one final parameter using `_`.
-
-If a control-flow transfer writes `rip(...)` from a sized memory operand, that operand must be emitted as a memory read. For example, `call QWORD PTR [rip+0x15f0c]` is emitted with `rip(getMem(rip+0x15f0c,8))`.
-
-If an unresolved control-flow action `UndetBeh(...)` receives a sized memory operand, that operand must be emitted as a memory access parameter and byte size. For example, the same call is emitted with `UndetBeh(M(rip + 0x15f0c), 8)`. Pointer sizes are `BYTE = 1`, `WORD = 2`, `DWORD = 4`, `QWORD = 8`, `TBYTE = 10`, `OWORD/XMM = 16`, `YMM = 32`, and `ZMM = 64`.
-
-Any instruction parameter that is emitted from a memory operand in square brackets must be wrapped as `M(...)`. For example, `[0x437a18]` is emitted as `M(0x437a18)`, `[rax+0x6]` as `M(rax+0x6)`, and `[rip+0x15f0c]` as `M(rip+0x15f0c)`. For sized memory operands the byte size remains the following parameter, for example `QWORD PTR [rip+0x15f0c]` becomes `M(rip+0x15f0c),8`.
-
-Guard conditions must not be emitted inline in behaviour equations. A guard such as `(QWORD PTR [0x437a18] == 0x40c200 -> 1)` must be replaced in `.beh` with a generated action name such as `guard1`. The corresponding `.act` file must contain the generated action definition, for example `guard1 : QWORD PTR [0x437a18] == 0x40c200 -> 1,`, together with the actions copied from the knowledge base.
+The output is symbolic. System actions, transaction fallback, guest entry,
+page permissions, faults and extension-specific effects require the execution
+profile. Unknown dynamic destinations stay unresolved. The Actions directory includes legacy helper behaviours and the initial environment template.
+Use `python -B -m unittest` to run the translation tests.
 
 Current functional requirements: `doc/Functional_Requirements_UA_v2.md`.
 
 Domain contract and rules for pure disassembly-text translation: `doc/Disassembly_Text_to_Behaviour_Algebra_UA.md`.
+
+## Моделювання та генерація трас
+
+Розмістіть оновлену бібліотеку в `../_BEHAVIOUR_ALGEBRA_LIB/` відносно кореня проєкту. Застосунок спочатку шукає `behaviour_modelling` у цьому каталозі. Якщо каталогу немає, встановіть пакет `behaviour-algebra-lib` із підтримкою `Forall` у середовищі Python застосунку. Файл `requirements.txt` містить Z3 і python-flint. Саму бібліотеку алгебри поведінок потрібно підключити окремо.
+
+1. Виберіть **Файл → Відкрити поведінки…** або виконайте трансляцію. Програма готує словник графів `self.behaviours` через `parse_beh_text`. Для великих файлів розбір працює у фоновому потоці. Після редагування модель оновлюється перед запуском.
+2. У **Налаштування → Налаштування моделювання…** задайте початкову поведінку, аргументи, ліміти й параметри обчислення дій. Налаштування зберігаються в секції `modelling` конфігурації GUI. У новій конфігурації GUI ввімкнено інтерпретацію з семантикою `BIT_VECTOR`. Стартове рівняння за замовчуванням — перше. Значення `by_mode` обмежує кількість входів у поведінку до двох у структурному режимі. В інтерпретованому режимі цей параметр залишає кількість входів необмеженою. Для великих розгалужених моделей варто задати кількість трас або час, бо початково обидва ліміти порожні.
+3. Виберіть **Дії → Моделювання** або кнопку **Моделювання** на панелі. Команда скасування зупиняє генерацію зі збереженням уже записаних трас.
+
+За замовчуванням наступний запуск замінює попередні траси цієї моделі в каталозі `traces/<ім’я>/` поруч із файлом поведінки. Якщо моделювання завершується помилкою, попередній результат зберігається. Щоб зберігати окремі запуски, увімкніть **Налаштування → Налаштування моделювання… → Накопичувати запуски**. Кожен такий запуск створює каталог `traces/<ім’я>_<дата>_<час>_<мікросекунди>/`. Після вимкнення опції збережені датовані каталоги залишаються на місці.
+
+ Кожна траса записується у `trace_000001.json`, `trace_000002.json` тощо. У `summary.json` містяться параметри, лічильники, статус і причини зупинки. `CUTOFF` позначає відсікання, зокрема через ліміт. Для поведінки без дій можливий лише підсумок.
+
+У моделі з двома визначеннями `ADD` з `Actions/helpers.beh` адаптер розрізняє інструкцію з чотирма аргументами та службову поведінку з п’ятьма. Остання отримує в пам’яті ім’я `ADD_5` або вільний варіант із підкресленням. Файл залишається без змін.
+
+Інтерпретований режим використовує спільний словник дій і локальні доповнення. У режимі `BIT_VECTOR` усі байти `Mem` спочатку дорівнюють нулю. Нульові байти не потребують окремих записів. Задавайте значення аргументами дій у `.beh`. Програма не створює локальний `.ini`. Для сумісності зі старими моделями в налаштуваннях моделювання можна ввімкнути **Читати локальний .ini**. Спільний `instructions.ini` з константами завантажується незалежно від цієї опції.
+
+### Перевірка MOV_FAMILY
+
+Запустіть `.venv/bin/python -m unittest test_mov_family` з кореня проєкту. Тести транслюють конкретні приклади з [Tests](Tests) у тимчасових каталогах, виконують їх покроково й автоматично в режимі `BIT_VECTOR`. Користувацькі траси залишаються без змін.
+
+У кожному каталозі файл `expected.json` задає очікувані кінцеві значення. Ключ `rax` позначає регістр, а `0x2000:4` означає чотири байти за програмною адресою `0x2000` у порядку від молодшого до старшого. Для запуску прикладу в застосунку досить відкрити файл `.asm`. Файл очікувань читає лише тест.
+
+Приклади для перевірки вручну — [розширення знака й MOVBE](Tests/002_extension/002_extension.asm), [насичення](Tests/032_saturation/032_saturation.asm), [маски запису](Tests/035_merge/035_merge.asm) і [REP MOVS з перекриттям](Tests/044_movs_overlap/044_movs_overlap.asm).
+
+Модель описує успішні перенесення даних. Для CR, DR та сегментів перевіряється передавання значень без моделювання рівнів привілеїв, прихованих полів дескрипторів і затримки переривань. Модель не перевіряє апаратні винятки, доступність розширень процесора, кешування та атомарність. Для маскованих записів у пам’ять потрібна конкретна маска. Векторний профіль має максимальну ширину 64 байти.
+
+### Зміни пам’яті у трасі
+
+Кожен тест має власний каталог `Tests/<ім’я>/`. Початковий файл тесту — дизасембльований код `<ім’я>.asm`.
+
+1. Через **Файл → Відкрити дизасемблер** відкрийте [Tests/001_mov/001_mov.asm](Tests/001_mov/001_mov.asm).
+2. Виберіть **Дії → Транслювати в алгебру поведінок**. Застосунок запише `001_mov.beh` поруч із `.asm`.
+3. Виконайте **Дії → Моделювання** в інтерпретованому режимі `BIT_VECTOR`. За стандартних налаштувань результат потрапить у `Tests/001_mov/traces/001_mov/trace_000001.json`.
+4. Відкрийте **Дії → Перегляд трас**. Ліворуч можна прокручувати пари «Дія — зміни Mem». Клацніть дію чи її байти або скористайтеся стрілками. Праворуч з’явиться пам’ять, відновлена з попередніх кроків включно з вибраним. Блідо-жовтим позначено змінені на цьому кроці комірки. Кнопка **Відкрити трасу…** дозволяє вибрати іншу трасу або запуск.
+
+Початкова поведінка `B0` виконує `stackInit` і `rip`. Для динамічного ELF із доступним завантажувачем першою виконується точка входу завантажувача, для статичного — точка входу програми. Процес використовує такі ділянки `Mem`.
+
+| Регістр | Адреси байтів | Значення після ініціалізації |
+|---|---|---|
+| RSP | `0x1C1…0x1C8` | Вершина стека із заголовка `.asm` або `0x7FFFFFFFF000` |
+| RIP | `0x408…0x40F` | `Process start entry_point` |
+| RFLAGS | `0x410…0x417` | `0x202` |
+
+Розмір стека задає `X86_STACK_BYTES` у [instructions.ini](instructions.ini). Типове значення — 8 МіБ. Стек зростає вниз. У вікні покрокового виконання показано межі його комірок у `Mem` з урахуванням зміщення `0x10000`. Це модель нульового стека без автоматичного заповнення аргументами процесу та змінними оточення. Початкове значення `X86_INITIAL_RFLAGS` відповідає [ініціалізації прапорців у Linux x86-64](https://codebrowser.dev/linux/linux/arch/x86/kernel/process_64.c.html#578).
+
+У тесті з трьома MOV дія `constant(0x12345678)` запише чотири байти, починаючи з адреси 13440. Три дії `mov` послідовно перенесуть значення в EAX, із RAX у пам’ять і з пам’яті в CX.
+
+Кожен елемент `steps` у JSON містить дію й зміни пам’яті. Останній крок тесту виглядає так.
+
+```json
+{"action": "mov(2,129,0x12000,0)", "mem_changes": {"Mem(129)": 120, "Mem(130)": 86}}
+```
+
+Для відновлення пам’яті застосовуйте ці зміни послідовно. Порожній об’єкт `{}` означає, що жоден байт не змінився. У бітовому режимі запис нуля в нульову комірку не створює зміни. Обнулення ненульової комірки потрапляє до траси. Повні знімки стану до й після кожної дії не зберігаються. У структурному режимі дії не змінюють пам’ять, тому всі поля `mem_changes` порожні.
+
+### Бітове моделювання
+
+У **Налаштування → Налаштування моделювання… → Семантика дій** виберіть режим.
+
+| Режим | Виконання |
+|---|---|
+| `BIT_VECTOR` | Фіксована розрядність, побайтова пам’ять, символьні бітові вирази та перевірка умов у Z3. |
+| `GENERAL` | Загальний інтерпретатор алгебри поведінок із параметром «Обчислення дій». |
+
+Вибір діє для покрокового виконання та інтерпретованої генерації трас. Якщо у збережених налаштуваннях вимкнено **Інтерпретований режим**, увімкніть його для генерації трас зі станом. Для структурних трас програма тільки розгортає поведінки.
+
+Для перевірки створіть `bits.beh` з рівнянням `B = write(0xCDEF).check.Delta` і поруч `bits.act` із такими діями.
+
+```text
+write(v): 1 -> Forall(i,0<=i<=1) Mem(1+i)=extract(v,8*i+7,8*i),
+check: eq(AX,0xCDEF) && Mem(2)==205 -> 1
+```
+
+Після першого кроку `Mem(1)==239` і `Mem(2)==205`. Друга дія читає ці ж байти через `AX`. Заміна 205 на 0 блокує гілку з результатом `UNSAT`. Параметр `settings.SEMANTICS` у `summary.json` містить `BIT_VECTOR`.
+
+[Усі 97 функцій, розрядність і символьні значення](doc/Bit_Vector_Modelling_UA.md)
+
+### Як перевірити Forall
+
+Щоб перевірити приклад без змін у спільному словнику, створіть у новому каталозі файл `demo.beh` із рівнянням `B = fill(3).check.Delta`. Поруч збережіть `demo.act` із двома визначеннями.
+
+```text
+fill(n): 1 -> Forall(i, 0<=i<=n-1) Mem(i)=i+1,
+check: Forall(i, 0<=i<=2) Mem(i)>0 -> ok=1
+```
+
+Відкрийте `demo.beh`, виберіть **Дії → Покрокове виконання** й двічі натисніть **Дія**.
+
+1. Після `fill(3)` у середовищі мають з’явитися `Mem(0)==1`, `Mem(1)==2` і `Mem(2)==3`. Обидві межі діапазону входять до нього.
+2. Дія `check` перевіряє, чи всі три значення додатні. Після успішної перевірки з’явиться `ok==1`.
+
+Для перевірки під час генерації трас увімкніть `INTERPRETED` у налаштуваннях моделювання. У режимі `BIT_VECTOR` поле `steps[0].mem_changes` містить три записи. Дія `check` змінює тільки скаляр `ok`, тому `steps[1].mem_changes` порожнє.
+
+Див. також [правила Forall і приклад роботи з байтами пам’яті](doc/Assembly_Behaviours_and_Environment_UA.md#forall).
+
+## Покрокове виконання
+
+У вікні покрокового виконання та проглядачі трас числові константи показано в шістнадцятковій системі. Перемикач **HEX / BIN / DEC** у покроковому вікні змінює лише значення у панелях стану, пам’яті й регістрів. Наприклад, байт `0x78` можна переглянути як `0b01111000` або `120`. Адреси й аргументи дій залишаються шістнадцятковими. Вихідні файли, числові значення в JSON та обчислення моделі зберігаються без змін.
+
+Панель **Регістри** показує регістри, байти яких змінювалися від початку виконання до поточного кроку. Прапорець **Усі регістри** відкриває всю карту регістрів. Блідо-жовтим виділено зміни поточного кроку. Значення збираються з байтів `Mem` у порядку little-endian. Якщо на початку виконання записати `CX = 0x5678`, то `RCX = 0x0000000000005678`. Під час виконання цілої інструкції підсвічуються байти й регістри, змінені будь-якою її дією.
+
+Для кожної панелі доступні вертикальна й горизонтальна смуги прокручування. Для руху по горизонталі також використовуйте **Shift + колесо миші**. Поки виконується одна поведінка, ручна горизонтальна позиція зберігається. Після переходу програма показує початок наступної поведінки.
+
+Відкрийте або введіть поведінки й виберіть **Дії → Покрокове виконання**. Вікно працює без попередньої генерації трас. Початкову поведінку, аргументи та параметри обчислення дій можна задати в налаштуваннях моделювання. Перемикач інтерпретації для генерації трас на цей режим не впливає.
+
+- **Дія** виконує одну дію. Якщо її імені немає в спільному та локальному словниках, позначка ∅ означає перехід без зміни середовища. За замовчуванням початкова умова дорівнює `True`.
+- **Інструкція** веде до наступного входу в поведінку `B<адреса>`. Якщо таких імен немає, межею є вхід у наступну поведінку.
+- **F9** або подвійне клацання в рядку дизасемблера чи визначення поведінки у вікні виконання вмикає або знімає точку зупинки. **Продовжити** зупиняється перед виконанням позначеної поведінки, зокрема при повторному вході в циклі. **Пауза** зупиняє рух між кроками.
+- На розгалуженні виберіть гілку зі списку. Хибна передумова, невизначений результат чи помилка визначеної дії блокують рух уперед. **Назад** відновлює попередню позицію і середовище з історії. Після невдалого вибору гілки можна повернутися до вибору.
+- Закриття вікна завершує сеанс. Для запуску з початку відкрийте його знову.
+
+Режим підтримує послідовні графи, вкладені виклики й альтернативи. Паралельна композиція не підтримується. Непідтримувані визначення блокують виконання при зверненні до них.
+
+Для перевірки можна створити два файли в одному каталозі.
+
+| Файл | Вміст |
+|---|---|
+| `demo.beh` | `B0 = init.B10, B10 = setx(3).bad.Delta` |
+| `demo.act` | `init: 1 -> x = 0, setx(v): x == 0 -> "" x = v, bad: x == 9 -> "" x = 7` |
+
+Поставте точку на `B10` і натисніть **Продовжити**. Дія `init` задає `x=0`. Дія `setx(3)` змінює його на 3. Дія `bad` блокує рух. Кнопка **Назад** повертає до стану перед `setx(3)`.

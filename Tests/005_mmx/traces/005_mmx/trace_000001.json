@@ -1,0 +1,138 @@
+{
+  "steps": [
+    {
+      "action": "stackInit(0x7ffffffff000)",
+      "mem_changes": {
+        "Mem(450)": 240,
+        "Mem(451)": 255,
+        "Mem(452)": 255,
+        "Mem(453)": 255,
+        "Mem(454)": 127,
+        "Mem(1040)": 2,
+        "Mem(1041)": 2
+      }
+    },
+    {
+      "action": "rip(0x401000)",
+      "mem_changes": {
+        "Mem(1033)": 16,
+        "Mem(1034)": 64
+      }
+    },
+    {
+      "action": "constant(0x00001234)",
+      "mem_changes": {
+        "Mem(13440)": 52,
+        "Mem(13441)": 18
+      }
+    },
+    {
+      "action": "mov(4,1,13440,1)",
+      "mem_changes": {
+        "Mem(1)": 52,
+        "Mem(2)": 18
+      }
+    },
+    {
+      "action": "rip(0x401010)",
+      "mem_changes": {
+        "Mem(1032)": 16
+      }
+    },
+    {
+      "action": "mmx_enter",
+      "mem_changes": {}
+    },
+    {
+      "action": "vcopy(4,8,1424,1)",
+      "mem_changes": {
+        "Mem(1424)": 52,
+        "Mem(1425)": 18
+      }
+    },
+    {
+      "action": "mmxtag(1424)",
+      "mem_changes": {
+        "Mem(1432)": 255,
+        "Mem(1433)": 255
+      }
+    },
+    {
+      "action": "rip(0x401020)",
+      "mem_changes": {
+        "Mem(1032)": 32
+      }
+    },
+    {
+      "action": "mmx_enter",
+      "mem_changes": {}
+    },
+    {
+      "action": "vcopy(8,16,2112,1424)",
+      "mem_changes": {
+        "Mem(2112)": 52,
+        "Mem(2113)": 18
+      }
+    },
+    {
+      "action": "rip(0x401030)",
+      "mem_changes": {
+        "Mem(1032)": 48
+      }
+    },
+    {
+      "action": "mmx_enter",
+      "mem_changes": {}
+    },
+    {
+      "action": "vcopy(8,8,1440,2112)",
+      "mem_changes": {
+        "Mem(1440)": 52,
+        "Mem(1441)": 18
+      }
+    },
+    {
+      "action": "mmxtag(1440)",
+      "mem_changes": {
+        "Mem(1448)": 255,
+        "Mem(1449)": 255
+      }
+    },
+    {
+      "action": "rip(0x401040)",
+      "mem_changes": {
+        "Mem(1032)": 64
+      }
+    },
+    {
+      "action": "cne",
+      "mem_changes": {}
+    },
+    {
+      "action": "fcopy(1)",
+      "mem_changes": {
+        "Mem(1408)": 52,
+        "Mem(1409)": 18,
+        "Mem(1416)": 255,
+        "Mem(1417)": 255
+      }
+    },
+    {
+      "action": "rip(0x401050)",
+      "mem_changes": {
+        "Mem(1032)": 80
+      }
+    },
+    {
+      "action": "mmx_enter",
+      "mem_changes": {}
+    },
+    {
+      "action": "vcopy(8,8,0x12000,1440)",
+      "mem_changes": {
+        "Mem(73728)": 52,
+        "Mem(73729)": 18
+      }
+    }
+  ]
+}

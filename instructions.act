@@ -1,0 +1,218 @@
+mov(n,d,s,z): True ->
+    Forall(i, 0 <= i <= n-1) Mem(d+i) = Mem(s+i);
+    Forall(i, 0 <= i <= 4*z-1) Mem(d+4+i) = 0x00,
+
+constant(v): True ->
+    Forall(i, 0 <= i <= bitwidth(v)/8-1) Mem(X86_IMMEDIATE_BASE+i) = extract(v,8*i+7,8*i),
+
+addr(a): True ->
+    Forall(i, 0 <= i <= 7) Mem(X86_EFFECTIVE_ADDRESS_BASE+i) = extract(a,8*i+7,8*i),
+
+stackInit(a): True -> RSP = a; RFLAGS = X86_INITIAL_RFLAGS,
+
+rip(a): True -> RIP = a,
+
+movzx(m,n,d,s,z): True ->
+    Forall(i, 0 <= i <= m-1) Mem(d+i) = Mem(s+i);
+    Forall(i, m <= i <= n-1) Mem(d+i) = 0x00;
+    Forall(i, 0 <= i <= 4*z-1) Mem(d+4+i) = 0x00,
+
+movsx(m,n,d,s,z): True ->
+    Forall(i, 0 <= i <= m-1) Mem(d+i) = Mem(s+i);
+    Forall(i, m <= i <= n-1) Mem(d+i) = ite(bit_is_set(Mem(s+m-1),7),0xFF,0x00);
+    Forall(i, 0 <= i <= 4*z-1) Mem(d+4+i) = 0x00,
+
+movbe(n,d,s,z): True ->
+    Forall(i, 0 <= i <= n-1) Mem(d+i) = Mem(s+n-1-i);
+    Forall(i, 0 <= i <= 4*z-1) Mem(d+4+i) = 0x00,
+
+readtmp(n,s): True ->
+    Forall(i, 0 <= i <= n-1) Mem(X86_TEMP_VALUE_BASE+i) = Mem(s+i),
+
+movdir(n,d,s): True ->
+    Forall(i, 0 <= i <= n-1) Mem(d+i) = Mem(s+i),
+
+fcopy(j): True ->
+    Forall(i, 0 <= i <= 10-1) Mem(stidx(0)+i) = Mem(stidx(j)+i),
+
+mmx_enter: True ->
+    FTW = 0x0000;
+    FSW = and(FSW,0xC7FF),
+
+mmxtag(d): True ->
+    Mem(d+8) = 0xFF;
+    Mem(d+9) = 0xFF,
+
+co: bit_is_set(RFLAGS,11) ->
+    True,
+
+cno: !(bit_is_set(RFLAGS,11)) ->
+    True,
+
+cb: bit_is_set(RFLAGS,0) ->
+    True,
+
+cae: !(bit_is_set(RFLAGS,0)) ->
+    True,
+
+ce: bit_is_set(RFLAGS,6) ->
+    True,
+
+cne: !(bit_is_set(RFLAGS,6)) ->
+    True,
+
+cbe: bit_is_set(RFLAGS,0) || bit_is_set(RFLAGS,6) ->
+    True,
+
+ca: !(bit_is_set(RFLAGS,0) || bit_is_set(RFLAGS,6)) ->
+    True,
+
+cs: bit_is_set(RFLAGS,7) ->
+    True,
+
+cns: !(bit_is_set(RFLAGS,7)) ->
+    True,
+
+cp: bit_is_set(RFLAGS,2) ->
+    True,
+
+cnp: !(bit_is_set(RFLAGS,2)) ->
+    True,
+
+cl: bit_is_set(RFLAGS,7) != bit_is_set(RFLAGS,11) ->
+    True,
+
+cge: !(bit_is_set(RFLAGS,7) != bit_is_set(RFLAGS,11)) ->
+    True,
+
+cle: bit_is_set(RFLAGS,6) || (bit_is_set(RFLAGS,7) != bit_is_set(RFLAGS,11)) ->
+    True,
+
+cg: !(bit_is_set(RFLAGS,6) || (bit_is_set(RFLAGS,7) != bit_is_set(RFLAGS,11))) ->
+    True,
+
+k0: RCX == 0 ->
+    True,
+
+nz: RCX != 0 ->
+    True,
+
+zero32: ECX == 0 ->
+    True,
+
+zero64: RCX == 0 ->
+    True,
+
+movstep(n,w): True ->
+    RSI = nextidx(RSI,n,w);
+    RDI = nextidx(RDI,n,w),
+
+countdown(w): True ->
+    RCX = decidx(RCX,w),
+
+movsb_step: True ->
+    Forall(i, 0 <= i <= 1-1) Mem(progidx(RDI)+i) = Mem(progidx(RSI)+i);
+    RSI = nextidx(RSI,1,8);
+    RDI = nextidx(RDI,1,8);
+    RCX = decidx(RCX,8),
+
+movsw_step: True ->
+    Forall(i, 0 <= i <= 2-1) Mem(progidx(RDI)+i) = Mem(progidx(RSI)+i);
+    RSI = nextidx(RSI,2,8);
+    RDI = nextidx(RDI,2,8);
+    RCX = decidx(RCX,8),
+
+movsd_step: True ->
+    Forall(i, 0 <= i <= 4-1) Mem(progidx(RDI)+i) = Mem(progidx(RSI)+i);
+    RSI = nextidx(RSI,4,8);
+    RDI = nextidx(RDI,4,8);
+    RCX = decidx(RCX,8),
+
+movsq_step: True ->
+    Forall(i, 0 <= i <= 8-1) Mem(progidx(RDI)+i) = Mem(progidx(RSI)+i);
+    RSI = nextidx(RSI,8,8);
+    RDI = nextidx(RDI,8,8);
+    RCX = decidx(RCX,8),
+
+vcopy(L,H,d,s): True ->
+    Forall(i, 0 <= i <= L-1) Mem(d+i) = Mem(s+i);
+    Forall(i, L <= i <= H-1) Mem(d+i) = 0x00,
+
+vjoin(r,H,d,l,h): True ->
+    Forall(i, 0 <= i <= 16-1) Mem(d+i) = ite(i < r,Mem(l+i),Mem(h+i-r));
+    Forall(i, 16 <= i <= H-1) Mem(d+i) = 0x00,
+
+vdup(L,H,d,s,e,b): True ->
+    Forall(i, 0 <= i <= L-1) Mem(d+i) = Mem(s+dupidx(i,e,b));
+    Forall(i, L <= i <= H-1) Mem(d+i) = 0x00,
+
+vselect(L,H,d,s,e,k,q): True ->
+    Forall(i, 0 <= i <= L-1) Mem(d+i) = ite(bit_is_set(k,i/e),Mem(s+i),ite(q,0x00,Mem(d+i)));
+    Forall(i, L <= i <= H-1) Mem(d+i) = 0x00,
+
+maskstore(L,d,s,e,k): True ->
+    Forall(i, 0 <= i <= masklen(L,e,k)-1) Mem(d+maskidx(L,e,k,i)) = Mem(s+maskidx(L,e,k,i)),
+
+packmask(L,e,d,s): True ->
+    Forall(i, 0 <= i <= 8-1) Mem(d+i) = byteat(signmask(s,L,e),i),
+
+expandmask(L,H,d,e,k): True ->
+    Forall(i, 0 <= i <= L-1) Mem(d+i) = ite(bit_is_set(k,i/e),0xFF,0x00);
+    Forall(i, L <= i <= H-1) Mem(d+i) = 0x00,
+
+vchoose(L,H,d,a,b,k): True ->
+    Forall(i, 0 <= i <= L-1) Mem(d+i) = or(and(Mem(a+i),Mem(k+i)),and(Mem(b+i),not(Mem(k+i))));
+    Forall(i, L <= i <= H-1) Mem(d+i) = 0x00,
+
+widen_s(m,n,r,H,d,s): True ->
+    Forall(i, 0 <= i <= r*n-1) Mem(d+i) = byteat(sext(rdle(s+i/n*m,m),8*n),i-i/n*n);
+    Forall(i, r*n <= i <= H-1) Mem(d+i) = 0x00,
+
+widen_u(m,n,r,H,d,s): True ->
+    Forall(i, 0 <= i <= r*n-1) Mem(d+i) = byteat(zext(rdle(s+i/n*m,m),8*n),i-i/n*n);
+    Forall(i, r*n <= i <= H-1) Mem(d+i) = 0x00,
+
+narrow(m,n,r,H,d,s): True ->
+    Forall(i, 0 <= i <= r*n-1) Mem(d+i) = byteat(trunc(rdle(s+i/n*m,m),8*n),i-i/n*n);
+    Forall(i, r*n <= i <= H-1) Mem(d+i) = 0x00,
+
+narrow_s(m,n,r,H,d,s): True ->
+    Forall(i, 0 <= i <= r*n-1) Mem(d+i) = byteat(satlane(rdle(s+i/n*m,m),n,1),i-i/n*n);
+    Forall(i, r*n <= i <= H-1) Mem(d+i) = 0x00,
+
+narrow_u(m,n,r,H,d,s): True ->
+    Forall(i, 0 <= i <= r*n-1) Mem(d+i) = byteat(satlane(rdle(s+i/n*m,m),n,0),i-i/n*n);
+    Forall(i, r*n <= i <= H-1) Mem(d+i) = 0x00,
+
+tilerow(d,t,j): True ->
+    Forall(i, 0 <= i <= 64-1) Mem(d+i) = ite(tilevalid(t,j,i),Mem(t+64*j+i),0x00);
+    Mem(X86_TILE_START_ROW) = 0x00,
+
+readcr(d,j): True ->
+    Forall(i, 0 <= i <= 8-1) Mem(d+i) = Mem(cridx(j)+i),
+
+writecr(j,s): True ->
+    Forall(i, 0 <= i <= 8-1) Mem(cridx(j)+i) = Mem(s+i),
+
+readdr(d,j): True ->
+    Forall(i, 0 <= i <= 8-1) Mem(d+i) = Mem(dridx(j)+i),
+
+writedr(j,s): True ->
+    Forall(i, 0 <= i <= 8-1) Mem(dridx(j)+i) = Mem(s+i),
+
+loadseg(g,s): True ->
+    Forall(i, 0 <= i <= 2-1) Mem(g+i) = Mem(s+i),
+
+vscalar(n,d,s,a,k,q): True ->
+    Forall(i, 0 <= i <= n-1) Mem(d+i) = ite(bit_is_set(k,0),Mem(s+i),ite(q,0x00,Mem(d+i)));
+    Forall(i, n <= i <= 15) Mem(d+i) = Mem(a+i);
+    Forall(i, 16 <= i <= 63) Mem(d+i) = 0x00,
+
+vdup_mask(L,H,d,s,e,b,k,q): True ->
+    Forall(i, 0 <= i <= L-1) Mem(d+i) = ite(bit_is_set(k,i/e),Mem(s+dupidx(i,e,b)),ite(q,0x00,Mem(d+i)));
+    Forall(i, L <= i <= H-1) Mem(d+i) = 0x00,
+
+vconvert_mask(m,n,r,H,d,s,mode,k,q): True ->
+    Forall(i, 0 <= i <= masklen(r*n,n,k)-1) Mem(d+maskidx(r*n,n,k,i)) = laneval(s,m,n,maskidx(r*n,n,k,i),mode);
+    Forall(i, 0 <= i <= q*masklen(r*n,n,not(k))-1) Mem(d+maskidx(r*n,n,not(k),i)) = 0x00;
+    Forall(i, r*n <= i <= H-1) Mem(d+i) = 0x00

@@ -1,0 +1,162 @@
+// x86 ADD
+// type = 0: константа додається до регістра, результат у регістр
+// type = 1: регістр додається до регістра, результат у регістр
+// type = 2: регістр додається до пам'яті, результат у пам'ять
+// type = 3: пам'ять додається до регістра, результат у регістр
+// type = 4: константа додається до пам'яті, результат у пам'ять
+// Для type=2,3,4 ефективна адреса пам'яті має бути попередньо
+// обчислена дією ADDR(...), і адреса береться з R(0).
+// ============================================================
+
+ADD(x,y,bytes,type) =
+    atype0(type).addRegConst(x,y,bytes)
+  + atype1(type).addRegReg(x,y,bytes)
+  + atype2(type).addMemReg(x,y,bytes)
+  + atype3(type).addRegMem(x,y,bytes)
+  + atype4(type).addMemConst(x,y,bytes),
+
+addRegConst(x,y,bytes) =
+    ADD(x,bytes,y,0,100);WriteReg(x,bytes),
+
+addRegReg(x,y,bytes) =
+    ADD(x,bytes,y,bytes,100);WriteReg(x,bytes),
+
+addMemReg(x,y,bytes) =
+    ReadMem(y,bytes);ADD(100,-1,x,bytes,100);WriteMem(y,bytes),
+
+addRegMem(x,y,bytes) =
+    ReadMem(y,bytes);ADD(100,-1,x,bytes,100);WriteReg(x,bytes),
+
+addMemConst(x,y,bytes) =
+    ReadMem(x,bytes);ADD(100,-1,y,0,100);WriteMem(x,bytes),
+
+// ============================================================
+// ADDR
+// Обчислення ефективної адреси у R(0).
+// ADDR_CONST: x є константною адресою.
+// ADDR_REG*: x є індексом першого байта регістра, t є його ємністю.
+// ADDR_TMP: x є службовим цілим регістром, наприклад R(100).
+// ============================================================
+
+ADDR(x,t) =
+    ADDR_CONST(x,t)
+  + ADDR_REG1(x,t)
+  + ADDR_REG2(x,t)
+  + ADDR_REG4(x,t)
+  + ADDR_REG8(x,t)
+  + ADDR_TMP(x,t),
+
+// ============================================================
+// ReadMem
+// Читання значення з пам'яті за адресою R(x) у службовий R(100).
+// ============================================================
+
+ReadMem(x,bytes) =
+    ReadMem1(x,bytes)
+  + ReadMem2(x,bytes)
+  + ReadMem4(x,bytes)
+  + ReadMem8(x,bytes),
+
+// ============================================================
+// WriteReg
+// Побайтовий запис службового результату R(100) у регістр,
+// який починається з R(x).
+// ============================================================
+
+WriteReg(x,bytes) =
+    WriteReg1(x,bytes)
+  + WriteReg2(x,bytes)
+  + WriteReg4(x,bytes)
+  + WriteReg8(x,bytes),
+
+// ============================================================
+// WriteMem
+// Побайтовий запис службового результату R(100) у пам'ять
+// за адресою R(x).
+// ============================================================
+
+WriteMem(x,bytes) =
+    WriteMem1(x,bytes)
+  + WriteMem2(x,bytes)
+  + WriteMem4(x,bytes)
+  + WriteMem8(x,bytes),
+
+// ============================================================
+// Службове ADD
+// Використовується для обчислення арифметичного результату у R(z).
+// Це не x86-інструкція add, а службове обчислення.
+// xb < 0 означає, що x є службовим цілим регістром.
+// ============================================================
+
+ADD(x,xb,y,yt,z) =
+    ADD_REG_REG1(x,xb,y,yt,z)
+  + ADD_REG_REG2(x,xb,y,yt,z)
+  + ADD_REG_REG4(x,xb,y,yt,z)
+  + ADD_REG_REG8(x,xb,y,yt,z)
+  + ADD_REG_CONST1(x,xb,y,yt,z)
+  + ADD_REG_CONST2(x,xb,y,yt,z)
+  + ADD_REG_CONST4(x,xb,y,yt,z)
+  + ADD_REG_CONST8(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG1(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG2(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG4(x,xb,y,yt,z)
+  + ADD_UNKNOWN_REG8(x,xb,y,yt,z)
+  + ADD_UNKNOWN_CONST(x,xb,y,yt,z),
+
+// ============================================================
+// Службове MULT
+// Використовується для обчислення складної ефективної адреси,
+// наприклад index * scale.
+// Це не x86-інструкція mul.
+// xb < 0 означає, що x є службовим цілим регістром.
+// ============================================================
+
+MULT(x,xb,y,yt,z) =
+    MULT_REG_REG1(x,xb,y,yt,z)
+  + MULT_REG_REG2(x,xb,y,yt,z)
+  + MULT_REG_REG4(x,xb,y,yt,z)
+  + MULT_REG_REG8(x,xb,y,yt,z)
+  + MULT_REG_CONST1(x,xb,y,yt,z)
+  + MULT_REG_CONST2(x,xb,y,yt,z)
+  + MULT_REG_CONST4(x,xb,y,yt,z)
+  + MULT_REG_CONST8(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG1(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG2(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG4(x,xb,y,yt,z)
+  + MULT_UNKNOWN_REG8(x,xb,y,yt,z)
+  + MULT_UNKNOWN_CONST(x,xb,y,yt,z),
+
+// ============================================================
+// Компактна модель переходу в адресний простір ядра.
+// x,bytes визначають регістр номера syscall; для x86-64 це RAX = R(1)..R(8).
+// Конкретний ефект системного виклику навмисно абстрагований.
+// ============================================================
+
+SYSCALL(x,bytes,returnRip) =
+    syscallNumberSupported(x,bytes).saveSyscallContext(returnRip).KERNEL_SYSCALL(x,bytes);(SYSRET())
+  + syscallNumberUnsupported(x,bytes).saveSyscallContext(returnRip).KERNEL_ENOSYS(x,bytes);(SYSRET()),
+
+KERNEL_SYSCALL(x,bytes) =
+    executeKernelSyscall(x,bytes),
+
+KERNEL_ENOSYS(x,bytes) =
+    executeKernelEnosys(x,bytes),
+
+SYSRET() =
+    restoreSyscallContext(),
+
+// INT охоплює всі програмні вектори 0..255. Наявність конкретного
+// обробника задається абстрактним предикатом interruptVectorInstalled.
+
+INT(vector,returnRip) =
+    interruptVectorSupported(vector).saveInterruptContext(vector,returnRip).KERNEL_INTERRUPT(vector);(IRET())
+  + interruptVectorUnsupported(vector).saveInterruptContext(vector,returnRip).KERNEL_UNKNOWN_INTERRUPT(vector);(IRET()),
+
+KERNEL_INTERRUPT(vector) =
+    executeKernelInterrupt(vector),
+
+KERNEL_UNKNOWN_INTERRUPT(vector) =
+    executeUnknownInterrupt(vector),
+
+IRET() =
+    restoreInterruptContext(),

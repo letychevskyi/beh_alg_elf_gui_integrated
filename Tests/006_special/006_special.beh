@@ -1,0 +1,23 @@
+// Behaviour Algebra translation
+// Explicit RIP semantics: rip(X) sets current RIP to X.
+// Stack model: only return RIP values are pushed/popped.
+// Source: /home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/006_special/006_special.asm
+// Translation type: x86
+// Process entry point: 0x401000
+// Synthetic stack top: 0x7ffffffff000
+// Instructions translated: 12
+// Direct call sites analysed: 0
+
+B0 = stackInit(0x7ffffffff000).rip(0x401000).B401000,
+B401000 = constant(0x00000020).mov(4,1,X86_IMMEDIATE_BASE,1).rip(0x401010).B401010,
+B401010 = loadseg(1088,1).rip(0x401020).B401020,
+B401020 = movzx(2,4,65,1088,1).rip(0x401030).B401030,
+B401030 = writedr(0,1).rip(0x401040).B401040,
+B401040 = readdr(129,0).rip(0x401050).B401050,
+B401050 = writecr(3,1).rip(0x401060).B401060,
+B401060 = readcr(193,3).rip(0x401070).B401070,
+B401070 = mov(8,0x12000,1,0).rip(0x401080).B401080,
+B401080 = vcopy(16,16,X86_MPX_BND_BASE+16,0x12000).rip(0x401090).B401090,
+B401090 = vcopy(16,16,0x13000,X86_MPX_BND_BASE+16).rip(0x4010a0).B4010a0,
+B4010a0 = tilerow(2112,4224,0).rip(0x4010b0).B4010b0,
+B4010b0 = tilerow(2176,5248,extract(Mem(1),3,0)).Delta,

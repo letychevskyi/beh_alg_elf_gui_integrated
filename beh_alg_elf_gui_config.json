@@ -1,5 +1,5 @@
 {
-  "last_elf_directory": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/TEST_ELF_2",
+  "last_elf_directory": "/home/letychevskyi/PycharmProjects/_TESTS",
   "sessions": {
     "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd_elf": {
       "elf_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/Tests/string_ddd_elf",
@@ -55,7 +55,47 @@
       "actions": [
         "open"
       ]
+    },
+    "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/beh_alg_elf_gui/x86_kb_translator.py": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/beh_alg_elf_gui/x86_kb_translator.py",
+      "updated_at": "2026-12-23T16:57:02",
+      "actions": [
+        "open"
+      ]
+    },
+    "/home/letychevskyi/PycharmProjects/_TESTS/TEST_ELF_1/add_mov_snippet.elf": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/_TESTS/TEST_ELF_1/add_mov_snippet.elf",
+      "updated_at": "2026-12-24T21:03:46",
+      "actions": [
+        "open",
+        "scan",
+        "disassemble",
+        "translate"
+      ],
+      "disasm_path": "/home/letychevskyi/PycharmProjects/_TESTS/TEST_ELF_1/add_mov_snippet.asm",
+      "beh_path": "/home/letychevskyi/PycharmProjects/_TESTS/TEST_ELF_1/add_mov_snippet.beh"
+    },
+    "/home/letychevskyi/PycharmProjects/_TESTS/string_ddd_elf": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/_TESTS/string_ddd_elf",
+      "updated_at": "2026-12-24T21:30:28",
+      "actions": [
+        "open",
+        "scan",
+        "disassemble",
+        "translate"
+      ],
+      "disasm_path": "/home/letychevskyi/PycharmProjects/_TESTS/string_ddd_elf.asm",
+      "beh_path": "/home/letychevskyi/PycharmProjects/_TESTS/string_ddd_elf.beh"
+    },
+    "/home/letychevskyi/PycharmProjects/_TESTS/Test2.beh": {
+      "elf_path": "/home/letychevskyi/PycharmProjects/_TESTS/Test2.beh",
+      "updated_at": "2026-12-26T12:09:40",
+      "actions": [
+        "open"
+      ]
     }
   },
-  "knowledge_base_path": "/home/letychevskyi/PycharmProjects/beh_alg_elf_gui_integrated/KnowledgeBase/x86_mov_add.knb"
+  "modelling": {
+    "INTERPRETED": true
+  }
 }

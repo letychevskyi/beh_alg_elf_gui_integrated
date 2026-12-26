@@ -1,0 +1,162 @@
+{
+  "steps": [
+    {
+      "action": "stackInit(0x7ffffffff000)",
+      "mem_changes": {
+        "Mem(450)": 240,
+        "Mem(451)": 255,
+        "Mem(452)": 255,
+        "Mem(453)": 255,
+        "Mem(454)": 127,
+        "Mem(1040)": 2,
+        "Mem(1041)": 2
+      }
+    },
+    {
+      "action": "rip(0x401000)",
+      "mem_changes": {
+        "Mem(1033)": 16,
+        "Mem(1034)": 64
+      }
+    },
+    {
+      "action": "constant(0x00001234)",
+      "mem_changes": {
+        "Mem(13440)": 52,
+        "Mem(13441)": 18
+      }
+    },
+    {
+      "action": "mov(4,1,13440,1)",
+      "mem_changes": {
+        "Mem(1)": 52,
+        "Mem(2)": 18
+      }
+    },
+    {
+      "action": "rip(0x401010)",
+      "mem_changes": {
+        "Mem(1032)": 16
+      }
+    },
+    {
+      "action": "mmx_enter",
+      "mem_changes": {}
+    },
+    {
+      "action": "vcopy(8,8,1424,1)",
+      "mem_changes": {
+        "Mem(1424)": 52,
+        "Mem(1425)": 18
+      }
+    },
+    {
+      "action": "mmxtag(1424)",
+      "mem_changes": {
+        "Mem(1432)": 255,
+        "Mem(1433)": 255
+      }
+    },
+    {
+      "action": "rip(0x401020)",
+      "mem_changes": {
+        "Mem(1032)": 32
+      }
+    },
+    {
+      "action": "!cb",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401030)",
+      "mem_changes": {
+        "Mem(1032)": 48
+      }
+    },
+    {
+      "action": "cae",
+      "mem_changes": {}
+    },
+    {
+      "action": "fcopy(1)",
+      "mem_changes": {
+        "Mem(1408)": 52,
+        "Mem(1409)": 18,
+        "Mem(1416)": 255,
+        "Mem(1417)": 255
+      }
+    },
+    {
+      "action": "rip(0x401040)",
+      "mem_changes": {
+        "Mem(1032)": 64
+      }
+    },
+    {
+      "action": "!ce",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401050)",
+      "mem_changes": {
+        "Mem(1032)": 80
+      }
+    },
+    {
+      "action": "cne",
+      "mem_changes": {}
+    },
+    {
+      "action": "fcopy(1)",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401060)",
+      "mem_changes": {
+        "Mem(1032)": 96
+      }
+    },
+    {
+      "action": "!cbe",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401070)",
+      "mem_changes": {
+        "Mem(1032)": 112
+      }
+    },
+    {
+      "action": "ca",
+      "mem_changes": {}
+    },
+    {
+      "action": "fcopy(1)",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401080)",
+      "mem_changes": {
+        "Mem(1032)": 128
+      }
+    },
+    {
+      "action": "!cp",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401090)",
+      "mem_changes": {
+        "Mem(1032)": 144
+      }
+    },
+    {
+      "action": "cnp",
+      "mem_changes": {}
+    },
+    {
+      "action": "fcopy(1)",
+      "mem_changes": {}
+    }
+  ]
+}

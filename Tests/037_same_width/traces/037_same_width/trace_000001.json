@@ -1,0 +1,115 @@
+{
+  "steps": [
+    {
+      "action": "stackInit(0x7ffffffff000)",
+      "mem_changes": {
+        "Mem(450)": 240,
+        "Mem(451)": 255,
+        "Mem(452)": 255,
+        "Mem(453)": 255,
+        "Mem(454)": 127,
+        "Mem(1040)": 2,
+        "Mem(1041)": 2
+      }
+    },
+    {
+      "action": "rip(0x401000)",
+      "mem_changes": {
+        "Mem(1033)": 16,
+        "Mem(1034)": 64
+      }
+    },
+    {
+      "action": "constant(0xffffffffffffffff)",
+      "mem_changes": {
+        "Mem(13440)": 255,
+        "Mem(13441)": 255,
+        "Mem(13442)": 255,
+        "Mem(13443)": 255,
+        "Mem(13444)": 255,
+        "Mem(13445)": 255,
+        "Mem(13446)": 255,
+        "Mem(13447)": 255
+      }
+    },
+    {
+      "action": "mov(8,1,13440,0)",
+      "mem_changes": {
+        "Mem(1)": 255,
+        "Mem(2)": 255,
+        "Mem(3)": 255,
+        "Mem(4)": 255,
+        "Mem(5)": 255,
+        "Mem(6)": 255,
+        "Mem(7)": 255,
+        "Mem(8)": 255
+      }
+    },
+    {
+      "action": "rip(0x401010)",
+      "mem_changes": {
+        "Mem(1032)": 16
+      }
+    },
+    {
+      "action": "constant(0x80000000)",
+      "mem_changes": {
+        "Mem(13440)": 0,
+        "Mem(13441)": 0,
+        "Mem(13442)": 0,
+        "Mem(13443)": 128
+      }
+    },
+    {
+      "action": "mov(4,65,13440,1)",
+      "mem_changes": {
+        "Mem(68)": 128
+      }
+    },
+    {
+      "action": "rip(0x401020)",
+      "mem_changes": {
+        "Mem(1032)": 32
+      }
+    },
+    {
+      "action": "mov(4,1,65,1)",
+      "mem_changes": {
+        "Mem(1)": 0,
+        "Mem(2)": 0,
+        "Mem(3)": 0,
+        "Mem(4)": 128,
+        "Mem(5)": 0,
+        "Mem(6)": 0,
+        "Mem(7)": 0,
+        "Mem(8)": 0
+      }
+    },
+    {
+      "action": "rip(0x401030)",
+      "mem_changes": {
+        "Mem(1032)": 48
+      }
+    },
+    {
+      "action": "mov(2,129,65,0)",
+      "mem_changes": {}
+    },
+    {
+      "action": "rip(0x401040)",
+      "mem_changes": {
+        "Mem(1032)": 64
+      }
+    },
+    {
+      "action": "movsx(4,8,193,65,0)",
+      "mem_changes": {
+        "Mem(196)": 128,
+        "Mem(197)": 255,
+        "Mem(198)": 255,
+        "Mem(199)": 255,
+        "Mem(200)": 255
+      }
+    }
+  ]
+}
